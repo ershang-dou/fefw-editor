@@ -14,6 +14,7 @@ from pathlib import Path
 
 import audiences
 import fefw_core as core
+import i18n
 
 HERE = Path(__file__).resolve().parent
 EXP_CANDIDATE = 0x3b6429de
@@ -166,7 +167,7 @@ def matching_rows(query: str = "") -> list[tuple[str, dict, dict]]:
     query = query.strip().casefold()
     return [(f"{i}:{tier['tier']}", group, tier)
             for i, group in enumerate(catalog()) for tier in group["tiers"]
-            if not query or query in f"{group['label']} {group['name']} {group.get('game_label', '')}".casefold()]
+            if not query or query in f"{group['label']} {group['name']} {group.get('game_label', '')} {i18n.tr(group['label'])}".casefold()]
 
 
 def display_name(group: dict) -> str:

@@ -35,5 +35,5 @@ jobs:
               json.loads(path.read_text(encoding='utf-8'))
           for name in ('editor', 'editor_advanced', 'story_page', 'unit_entry_page',
                        'tutorial_page', 'blessing_page', 'fast_travel_page',
-                       'facility_page', 'deed_page', 'boon_page', 'map_page'):
+                       'facility_page', 'deed_page', 'boon_page', 'map_page', 'i18n'):
               importlib.import_module(name)

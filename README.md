@@ -35,6 +35,13 @@ library, or a ready-made Windows `.exe`.
 | **Random** | View and copy the selected slot's map RNG state as four hexadecimal words in save order (X, Y, Z, W). |
 | **Flags** | Search and edit named save variables, including recruitment, conversations and unlocks. English names appear beside the original Japanese identifiers. |
 
+The interface is available in English and Simplified Chinese (简体中文): the
+**中文 / EN** button in the header switches language and restarts the editor
+(it follows your system language the first time). The Chinese interface uses
+the game's official Chinese names for characters, classes, items, skills,
+mounts and places; anything the game's text doesn't name stays in English.
+Saves are written the same way in either language.
+
 Edits support **Undo/Redo** (Ctrl+Z / Ctrl+Y). **Snapshot** / **Restore…** keep
 copies of the whole save folder. Frequently used save data is cached to keep
 switching pages and editing large lists responsive. The window sizes to fit your

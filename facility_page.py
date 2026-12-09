@@ -4,6 +4,7 @@ from tkinter import ttk
 import facilities
 import facility_access
 import fefw_core as core
+import i18n
 
 
 class FacilityPageMixin:
@@ -90,7 +91,7 @@ class FacilityPageMixin:
         q = self.facility_search.get().strip().casefold(); kind = self.facility_kind.get()
         for h, row in cat.items():
             if kind != 'All switches' and row['kind'] != kind: continue
-            if q and q not in f"{row['label']} {row['name']} {h:08x}".casefold(): continue
+            if q and q not in f"{row['label']} {row['name']} {h:08x} {i18n.tr(row['label'])}".casefold(): continue
             tree.insert('', 'end', iid=f'{h:08x}', text=row['label'], values=(row['kind'],
                 facilities.state_label(h, values.get(h)), row['coverage'], row['name'], f'{h:08x}'))
         tree.selection_set([i for i in keep if tree.exists(i)])

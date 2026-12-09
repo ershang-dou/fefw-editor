@@ -15,6 +15,7 @@ from tkinter import messagebox, ttk
 import fefw_core as core
 import worldmap as wm
 from ui_util import enable_multi_select
+import i18n
 
 VIEWS = (("places", "Places"), ("roads", "Roads"), ("points", "Junctions & road points"))
 NOTE = (
@@ -141,7 +142,7 @@ class MapPageMixin:
                 pts = [recs.get(cat.spots[i].key) for i in road]
                 name = cat.road_name(road)
                 jp = "%s \u2192 %s" % (cat.spots[road[0]].jp, cat.spots[road[-1]].jp)
-                if any(r is None for r in pts) or (q and q not in (name + " " + jp).lower()):
+                if any(r is None for r in pts) or (q and not i18n.matches(q, name + " " + jp, name)):
                     continue
                 on = sum(1 for r in pts if r.state == wm.SHOWN)
                 state = ("Shown" if on == len(pts) else "Hidden" if on == 0
@@ -158,7 +159,8 @@ class MapPageMixin:
                 if rec is None or s.is_place != want_places:
                     continue
                 total += 1
-                if q and q not in (s.name + " " + s.jp + " " + cat.kind_name(s.kind)).lower():
+                if q and not i18n.matches(q, s.name + " " + s.jp + " " + cat.kind_name(s.kind),
+                                          s.name, cat.kind_name(s.kind)):
                     continue
                 iid = "s%d" % s.index
                 tree.insert("", "end", iid=iid, text=s.name,

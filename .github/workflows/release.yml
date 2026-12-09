@@ -58,6 +58,7 @@ jobs:
           --add-data "ride_names.json;."
           --add-data "boon_catalog.json;."
           --add-data "facility_names.json;."
+          --add-data "zh_names.json;." --add-data "i18n_zh.json;."
           editor.py
 
       - name: Check the data files load
@@ -123,6 +124,7 @@ jobs:
           --add-data "ride_names.json:."
           --add-data "boon_catalog.json:."
           --add-data "facility_names.json:."
+          --add-data "zh_names.json:." --add-data "i18n_zh.json:."
           editor.py
 
       - name: Check the binary starts

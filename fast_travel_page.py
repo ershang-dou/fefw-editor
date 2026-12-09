@@ -3,6 +3,7 @@ from tkinter import ttk
 
 import fast_travel
 import fefw_core as core
+import i18n
 
 
 class FastTravelPageMixin:
@@ -69,7 +70,7 @@ class FastTravelPageMixin:
             return
         q = self.fast_travel_search.get().strip().casefold()
         for h, row in cat.items():
-            if q and q not in f"{row['label']} {row['name']} {h:08x}".casefold():
+            if q and q not in f"{row['label']} {row['name']} {h:08x} {i18n.tr(row['label'])}".casefold():
                 continue
             tree.insert("", "end", iid=f"{h:08x}", text=row["label"], values=(
                 fast_travel.state_label(values.get(h)),

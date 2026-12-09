@@ -35,6 +35,7 @@ from fefw_layer import (GRADES, ITEM_KINDS, SKILL_NAMES, SKILL_THRESHOLDS,  # no
 import fefw_layer as layer  # noqa: E402
 import supports  # noqa: E402  (support pair chart + conversation flags)
 import fefw_core as core  # noqa: E402  (save object tree: resizing edits)
+import i18n  # noqa: E402  (interface language: English or Chinese)
 from editor_advanced import AdvancedMixin  # noqa: E402  (Player / Classes / Flags pages)
 from ui_util import ScrollableFrame, enable_multi_select, last_tree  # noqa: E402  (Ctrl+A / Shift+drag in tables)
 
@@ -109,9 +110,13 @@ def _name_color(name: str) -> str:
 
 def _fmt_time(ts: float) -> str:
     now = time.time()
+    zh = i18n.language() == "zh"
     if now - ts < 86400 and time.localtime(now).tm_mday == time.localtime(ts).tm_mday:
-        return "today " + time.strftime("%H:%M", time.localtime(ts))
-    return time.strftime("%b %d %H:%M", time.localtime(ts))
+        return ("今天 " if zh else "today ") + time.strftime("%H:%M", time.localtime(ts))
+    t = time.localtime(ts)
+    if zh:
+        return f"{t.tm_mon}月{t.tm_mday}日 " + time.strftime("%H:%M", t)
+    return time.strftime("%b %d %H:%M", t)
 
 
 def _slug(text: str) -> str:
@@ -282,9 +287,9 @@ class ItemPicker(ttk.Frame):
         row = ttk.Frame(self, style="Card.TFrame")
         row.pack(fill="x")
         ttk.Label(row, text="Type", style="CardMuted.TLabel").pack(side="left")
-        self.kind_var = tk.StringVar(value="All types")
-        kb = ttk.Combobox(row, textvariable=self.kind_var, state="readonly", width=14,
-                          values=["All types"] + ITEM_KINDS)
+        kb = self.kind_box = ttk.Combobox(row, state="readonly", width=14,
+                                          values=["All types"] + ITEM_KINDS)
+        kb.set("All types")
         kb.pack(side="left", padx=(6, 12))
         kb.bind("<<ComboboxSelected>>", lambda e: self.refresh())
         app.register_combo(kb)
@@ -384,7 +389,7 @@ class ItemPicker(ttk.Frame):
     def refresh(self):
         q = self.search.get_query().lower()
         tokens = q.split()
-        kind = self.kind_var.get()
+        kind = self.kind_box.get()
         show_internal = self.app.show_internal.get()
         hits = []
         for row in self.app.item_rows:
@@ -429,6 +434,10 @@ class ItemPicker(ttk.Frame):
 # --------------------------------------------------------------------------
 class App(AdvancedMixin, tk.Tk):
     def __init__(self, folder: str | None = None):
+        # the language decides every text the window is built with, so it is
+        # chosen (from the settings, else the system's) before the window exists
+        i18n.load(self._load_settings().get("language") or i18n.system_language())
+        i18n.install()
         super().__init__()
         self.title(APP_NAME)
         self.ui_scale = _install_scaling(self)
@@ -493,10 +502,10 @@ class App(AdvancedMixin, tk.Tk):
         except Exception:
             return {}
 
-    def _save_settings(self):
+    def _save_settings(self, language: str | None = None):
         self.settings.update(theme=self.theme_name(), mirror_route=bool(self.mirror.get()),
                              show_enemies=bool(self.show_enemies.get()),
-                             last_folder=self.folder)
+                             last_folder=self.folder, language=language or i18n.language())
         try:
             with open(SETTINGS_PATH, "w", encoding="utf8") as fh:
                 json.dump(self.settings, fh, indent=1)
@@ -536,9 +545,13 @@ class App(AdvancedMixin, tk.Tk):
         win.geometry(f"{w}x{h}+{x}+{y}")
 
     def _fonts(self):
-        fam = _pick_family(["Segoe UI Variable Text", "Segoe UI", "Inter", "SF Pro Text",
-                            "Helvetica Neue", "Noto Sans", "Cantarell", "DejaVu Sans"],
-                           "TkDefaultFont")
+        latin = ["Segoe UI Variable Text", "Segoe UI", "Inter", "SF Pro Text",
+                 "Helvetica Neue", "Noto Sans", "Cantarell", "DejaVu Sans"]
+        # Chinese text needs a font with CJK glyphs, or Tk mixes fallback fonts
+        cjk = ["Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB",
+               "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC",
+               "WenQuanYi Micro Hei"] if i18n.active() else []
+        fam = _pick_family(cjk + latin, "TkDefaultFont")
         mono = _pick_family(["Cascadia Mono", "Consolas", "JetBrains Mono", "Menlo",
                              "DejaVu Sans Mono"], "TkFixedFont")
         self.family, self.mono = fam, mono
@@ -776,6 +789,28 @@ class App(AdvancedMixin, tk.Tk):
         self.theme_btn.configure(text="☀" if self.theme_name() == "dark" else "☾")
         self._save_settings()
 
+    def toggle_language(self):
+        """Switch English / Chinese.  The window is rebuilt in the new language
+        by restarting the editor, after the usual unsaved-changes question."""
+        new = "en" if i18n.active() else "zh"
+        if not messagebox.askokcancel(
+                APP_NAME, "Restart the editor in English?" if new == "en" else
+                "Restart the editor in Simplified Chinese (简体中文)?", parent=self):
+            return
+        self._commit_form()
+        if not self._confirm_discard("restart"):
+            return
+        self._save_settings(language=new)
+        self.destroy()
+        args = [sys.executable] + ([] if getattr(sys, "frozen", False)
+                                   else [os.path.abspath(sys.argv[0])])
+        if self.folder:
+            args.append(self.folder)
+        try:
+            os.execv(sys.executable, args)
+        except OSError:
+            messagebox.showinfo(APP_NAME, "Start the editor again to use the new language.")
+
     def register_canvas(self, c):
         self._canvases.append(c)
 
@@ -843,7 +878,7 @@ class App(AdvancedMixin, tk.Tk):
         for iid, meta in item_ids().items():
             en = item_label(iid, meta)
             jp = meta.get("jp") or ""
-            blob = f"{en} {jp} {iid:08x}".lower()
+            blob = f"{en} {jp} {iid:08x} {i18n.tr(en)}".lower()
             rows.append((iid, meta, en, jp, item_kind(meta), item_category(meta),
                          is_shadow(meta), blob))
         rows.sort(key=lambda r: (r[2].lower(), r[0]))
@@ -868,6 +903,9 @@ class App(AdvancedMixin, tk.Tk):
         self.theme_btn = ttk.Button(right, text="☀" if self.theme_name() == "dark" else "☾",
                                     width=3, style="Icon.TButton", command=self.toggle_theme)
         self.theme_btn.pack(side="right", padx=(8, 0))
+        self.lang_btn = ttk.Button(right, text="EN" if i18n.active() else "中文", width=5,
+                                   style="Icon.TButton", command=self.toggle_language)
+        self.lang_btn.pack(side="right", padx=(8, 0))
         self.save_btn = ttk.Button(right, text="Save", style="Accent.TButton",
                                    command=self.save_all)
         self.save_btn.pack(side="right", padx=(8, 0))
@@ -975,17 +1013,17 @@ class App(AdvancedMixin, tk.Tk):
         ttk.Label(card, text="Map RNG state", style="CardH3.TLabel").pack(anchor="w")
         ttk.Label(card, text="State words in save order (X, Y, Z, W)",
                   style="CardMuted.TLabel").pack(anchor="w", pady=(8, 4))
-        self.map_random_var = tk.StringVar(value="No save slot selected")
+        self.map_random_var = tk.StringVar(value=i18n.tr("No save slot selected"))
         ttk.Entry(card, textvariable=self.map_random_var, state="readonly",
                   font=self.f_mono, width=46).pack(anchor="w")
 
     def refresh_random(self):
         f = self.core_of()
         if f is None:
-            self.map_random_var.set("No save slot selected")
+            self.map_random_var.set(i18n.tr("No save slot selected"))
             return
         state = f.map_random_state()
-        self.map_random_var.set("Unavailable for this slot" if state is None else
+        self.map_random_var.set(i18n.tr("Unavailable for this slot") if state is None else
                                 " ".join(f"0x{word:08X}" for word in state))
 
     def _enable_multi_select_all(self):
@@ -1557,7 +1595,7 @@ class App(AdvancedMixin, tk.Tk):
         n = 0
         for jp, rec in self._sup_chars():
             en = rec["en"] or jp
-            if q and q not in en.lower() and q not in jp.lower():
+            if q and not i18n.matches(q, en, jp):
                 continue
             if party is not None and ("PID_" + jp) not in party:
                 continue
@@ -1569,7 +1607,7 @@ class App(AdvancedMixin, tk.Tk):
             iids[jp] = iid
             n += 1
             first = first or iid
-        self.sup_count.configure(text=f"{n} character{'s' if n != 1 else ''}"
+        self.sup_count.configure(text=(f"{n} character" if n == 1 else f"{n} characters")
                                        + (" in this save" if party is not None else ""))
         target = iids.get(keep or "") or first
         if target:
@@ -1629,8 +1667,8 @@ class App(AdvancedMixin, tk.Tk):
         best = max((pa["points"] or 0) for pa in plist) if plist else 0
         self.sup_sub.configure(
             text=f"{len(plist)} partners · top {best:,} points · "
-                 f"{seen_pairs} conversation{'s' if seen_pairs != 1 else ''} recorded "
-                 f"in this save")
+                 + (f"{seen_pairs} conversation recorded in this save" if seen_pairs == 1 else
+                    f"{seen_pairs} conversations recorded in this save"))
         if iids:
             # keep every partner that was selected (an edit rebuilds the list
             # and re-sorts it by points), else the remembered one, else the top
@@ -1855,13 +1893,13 @@ class App(AdvancedMixin, tk.Tk):
             base = os.path.basename(pth)
             star = "★ " if base == "Auto" else ""          # the live save
             # which lord / part / chapter the slot was saved in, read from the save
-            route = layer.route_label(sv.payload) if sv else ""
+            route = i18n.tr(layer.route_label(sv.payload)) if sv else ""
             try:
                 stamp = _fmt_time(os.path.getmtime(pth))
             except FileNotFoundError:
-                stamp = "Missing on disk — cached copy" if sv else "Missing on disk"
+                stamp = i18n.tr("Missing on disk — cached copy" if sv else "Missing on disk")
             except OSError:
-                stamp = "Unavailable on disk"
+                stamp = i18n.tr("Unavailable on disk")
             labels.append(f"{mark}{star}{base}  ·  {route + '  ·  ' if route else ''}"
                           f"{stamp}")
         self.slot_box.configure(values=labels)
@@ -2066,8 +2104,10 @@ class App(AdvancedMixin, tk.Tk):
     def _update_dirty(self):
         n = len(self.dirty)
         if n:
-            self.dirty_lbl.configure(text=f"● {n} slot{'s' if n > 1 else ''} with unsaved "
-                                          "changes  ·  Ctrl+S to save", style="StatusWarn.TLabel")
+            self.dirty_lbl.configure(text=(f"● {n} slot with unsaved changes  ·  Ctrl+S to save"
+                                           if n == 1 else
+                                           f"● {n} slots with unsaved changes  ·  Ctrl+S to save"),
+                                     style="StatusWarn.TLabel")
             self.save_btn.configure(text=f"Save ({n})", state="normal")
         else:
             self.dirty_lbl.configure(text="All changes saved" if self.sv else "",
@@ -2196,7 +2236,7 @@ class App(AdvancedMixin, tk.Tk):
             enemy = is_enemy(u)
             if enemy and not self.show_enemies.get():
                 continue
-            if q and q not in f"{u.name} {u.pid} {u.job}".lower():
+            if q and not i18n.matches(q, f"{u.name} {u.pid} {u.job}", u.name, u.job):
                 continue
             label = u.name + (" (withdrawn)" if getattr(u, "withdrawn", False) else "")
             tree.insert("", "end", iid=str(u.uid), text=" " + label,
@@ -2597,7 +2637,7 @@ class App(AdvancedMixin, tk.Tk):
             jp = (m.get("jp") or "").replace("JID_", "")
             if not en and not show_all:
                 continue
-            if q and q not in f"{en} {jp} {h:08x}".lower():
+            if q and not i18n.matches(q, f"{en} {jp} {h:08x}", en):
                 continue
             rows.append((en.lower() or "~" + jp, h, en or f"({jp})", jp))
         rows.sort()
@@ -2657,7 +2697,8 @@ class App(AdvancedMixin, tk.Tk):
             meta = names.get(row.iid, {})
             kind = item_kind(meta) if meta else "Item"
             label = item_label(row.iid, meta)
-            if q and not all(t in f"{label} {meta.get('jp', '')} {kind}".lower()
+            if q and not all(t in f"{label} {meta.get('jp', '')} {kind} {i18n.tr(label)} "
+                                  f"{i18n.tr(kind)}".lower()
                              for t in q.split()):
                 continue
             tree.insert("", "end", iid=str(row.slot), text=f" {row.slot + 1:>4} · {label}",

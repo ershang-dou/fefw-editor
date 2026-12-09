@@ -3,6 +3,7 @@ from tkinter import messagebox, ttk
 
 import deeds
 import fefw_core as core
+import i18n
 
 
 class DeedPageMixin:
@@ -96,7 +97,7 @@ class DeedPageMixin:
                 state = values.get(int(tier["hash"], 16))
                 claimed += state == 4
                 unclaimed += state == 2
-                if q and q not in f"{row['label']} {row['category']} {row['name']} {h:08x} {tier['name']} {tier['hash']} {tier['target']}".casefold():
+                if q and q not in f"{row['label']} {row['category']} {row['name']} {h:08x} {tier['name']} {tier['hash']} {tier['target']} {i18n.tr(row['label'])}".casefold():
                     continue
                 iid = tier["hash"]
                 self._deed_rows[iid] = (h, tier)
@@ -110,7 +111,7 @@ class DeedPageMixin:
             state = values.get(h)
             claimed += state == 4
             unclaimed += state == 2
-            if q and q not in f"{row['label']} {row['category']} {row['name']} {h:08x}".casefold():
+            if q and q not in f"{row['label']} {row['category']} {row['name']} {h:08x} {i18n.tr(row['label'])}".casefold():
                 continue
             iid = f"{h:08x}"
             self._deed_rows[iid] = ("claim", h)

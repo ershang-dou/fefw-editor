@@ -4,6 +4,7 @@ from tkinter import ttk
 import tutorials
 import fefw_core as core
 from ui_util import enable_multi_select
+import i18n
 
 
 class TutorialPageMixin:
@@ -92,7 +93,7 @@ class TutorialPageMixin:
             if category != 'All categories' and row['category'] != category: continue
             if evidence != 'All names' and name_evidence != evidence: continue
             if state != 'All states' and not (label.startswith('Unknown') if state == 'Unknown' else label == state): continue
-            if q and q not in f"{row['label']} {row['name']} {h:08x}".casefold():
+            if q and q not in f"{row['label']} {row['name']} {h:08x} {i18n.tr(row['label'])}".casefold():
                 continue
             tree.insert("", "end", iid=f"{h:08x}", text=row["label"],
                         values=(row['category'], label, name_evidence, row["name"], f"{h:08x}"))

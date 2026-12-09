@@ -5,6 +5,7 @@ from tkinter import ttk, simpledialog, messagebox
 import fefw_core as core
 import unit_entries as entries
 from ui_util import ScrollableFrame
+import i18n
 
 
 class UnitEntryPageMixin:
@@ -125,7 +126,7 @@ class UnitEntryPageMixin:
             keep=tree.selection();tree.delete(*tree.get_children());q=search.get().strip().casefold()
             for h,r in sorted(cat.items(),key=lambda item:item[1]['name'].casefold()):
                 label=class_label(int(r['class'],16))
-                if q and q not in f"{r['name']} {r['pid']} {label} {states[h]}".casefold():continue
+                if q and q not in f"{r['name']} {r['pid']} {label} {states[h]} {i18n.tr(r['name'])}".casefold():continue
                 tree.insert('','end',iid=f'{h:08x}',text=r['name'],values=(label,states[h]))
             if keep and tree.exists(keep[0]):tree.selection_set(keep)
             choose()

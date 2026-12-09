@@ -17,6 +17,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 import fefw_core as core
+import i18n
 import supports
 from ui_util import ScrollableFrame
 from fefw_save import item_ids, item_label, unit_ids
@@ -271,7 +272,7 @@ class AdvancedMixin(MapPageMixin, TutorialPageMixin, BlessingPageMixin, FastTrav
             iids.clear()
             n = 0
             for key, primary, secondary in rows:
-                if q and q not in str(primary).lower() and q not in str(secondary).lower():
+                if q and not i18n.matches(q, primary, secondary):
                     continue
                 iid = tree.insert("", "end", text=primary, values=(secondary,))
                 iids[iid] = key
@@ -339,15 +340,12 @@ class AdvancedMixin(MapPageMixin, TutorialPageMixin, BlessingPageMixin, FastTrav
         row = ttk.Frame(card2, style="Card.TFrame")
         row.pack(fill="x")
         ttk.Label(row, text="Difficulty", style="Card.TLabel", width=12).pack(side="left")
-        self.diff_var = tk.StringVar()
-        cb = ttk.Combobox(row, textvariable=self.diff_var, values=DIFFICULTIES,
-                          state="readonly", width=12)
+        # the boxes show translated names and read back the English ones
+        cb = self.diff_box = ttk.Combobox(row, values=DIFFICULTIES, state="readonly", width=12)
         cb.pack(side="left")
         cb.bind("<<ComboboxSelected>>", lambda e: self.apply_settings())
         ttk.Label(row, text="Mode", style="Card.TLabel", width=9).pack(side="left", padx=(20, 0))
-        self.mode_var = tk.StringVar()
-        cb2 = ttk.Combobox(row, textvariable=self.mode_var, values=MODES, state="readonly",
-                           width=10)
+        cb2 = self.mode_box = ttk.Combobox(row, values=MODES, state="readonly", width=10)
         cb2.pack(side="left")
         cb2.bind("<<ComboboxSelected>>", lambda e: self.apply_settings())
         self.play_lbl = ttk.Label(card2, text="", style="CardFaint.TLabel")
@@ -374,21 +372,22 @@ class AdvancedMixin(MapPageMixin, TutorialPageMixin, BlessingPageMixin, FastTrav
         self.player_vars["karma"].set(str(f.u32(ud + core.KARMA_AT)))
         st = core.read_settings(f)
         if st:
-            self.diff_var.set(DIFFICULTIES[st[1]] if st[1] < 3 else str(st[1]))
-            self.mode_var.set(MODES[st[2]] if st[2] < 2 else str(st[2]))
-            line = f"Playthrough {st[0]}"
+            self.diff_box.set(DIFFICULTIES[st[1]] if st[1] < 3 else str(st[1]))
+            self.mode_box.set(MODES[st[2]] if st[2] < 2 else str(st[2]))
+            tr = i18n.tr
+            line = tr(f"Playthrough {st[0]}")
             counts: dict[tuple[int, int], int] = {}
             for sv in getattr(self, "files", {}).values():
                 q = sv.payload
                 if len(q) > 15 and q[12] == 15:
                     counts[(q[15], q[14])] = counts.get((q[15], q[14]), 0) + 1   # (difficulty, mode)
             if len(counts) <= 1:
-                line += (f" · every slot: {DIFFICULTIES[st[1]] if st[1] < 3 else st[1]}"
-                         f" / {MODES[st[2]] if st[2] < 2 else st[2]}")
+                line += " · " + tr(f"every slot: {DIFFICULTIES[st[1]] if st[1] < 3 else st[1]}"
+                                   f" / {MODES[st[2]] if st[2] < 2 else st[2]}")
             else:
-                bits = [f"{DIFFICULTIES[a] if a < 3 else a}/{MODES[b] if b < 2 else b} ×{n}"
-                        for (a, b), n in sorted(counts.items())]
-                line += " · slots disagree — " + " · ".join(bits)
+                bits = [f"{tr(DIFFICULTIES[a]) if a < 3 else a}/{tr(MODES[b]) if b < 2 else b}"
+                        f" ×{n}" for (a, b), n in sorted(counts.items())]
+                line += " · " + tr("slots disagree") + " — " + " · ".join(bits)
             self.play_lbl.configure(text=line)
         self.player_note.configure(
             text="Renown exp is the army's total; the level itself follows the game's own "
@@ -421,11 +420,11 @@ class AdvancedMixin(MapPageMixin, TutorialPageMixin, BlessingPageMixin, FastTrav
         self._core_edit(edit, f"{key.title()} → {value:,}")
 
     def apply_settings(self):
-        if not self.sv or not hasattr(self, "diff_var"):
+        if not self.sv or not hasattr(self, "diff_box"):
             return
         try:
-            d = DIFFICULTIES.index(self.diff_var.get())
-            m = MODES.index(self.mode_var.get())
+            d = DIFFICULTIES.index(self.diff_box.get())
+            m = MODES.index(self.mode_box.get())
         except ValueError:
             return
         f0 = self.core_of()
@@ -607,6 +606,7 @@ class AdvancedMixin(MapPageMixin, TutorialPageMixin, BlessingPageMixin, FastTrav
             pass
         first = None
         rows = []
+        name_of: dict[int, str] = {}
         by_start = {u.start: u for u in f.units()}
         for u in f.units():
             meta = unit_ids().get(u.person & 0xFFFFFFFF) or {}
@@ -614,9 +614,10 @@ class AdvancedMixin(MapPageMixin, TutorialPageMixin, BlessingPageMixin, FastTrav
             kind = (meta.get("kind") or "char")
             label = name + ("" if kind == "char" else f"  · {kind}")
             rows.append((0 if kind == "char" else 1, label.lower(), u.start, label))
+            name_of[u.start] = name
         rows.sort()
         for _k, _s, start, label in rows:
-            if q and q not in label.lower():
+            if q and not i18n.matches(q, label, name_of.get(start, "")):
                 continue
             u = by_start[start]
             lv = f.payload[u.level_off]
@@ -653,9 +654,11 @@ class AdvancedMixin(MapPageMixin, TutorialPageMixin, BlessingPageMixin, FastTrav
             return
         self._cls_uid = u.start
         self.cls_name.configure(text=unit_name(u.person))
-        self.cls_sub.configure(text=f"Lv {f.payload[u.level_off]} · "
-                                    f"{len(u.classes)} class{'es' if len(u.classes) != 1 else ''}"
-                                    f" · {len(u.masteries)} masteries")
+        nc = len(u.classes)
+        self.cls_sub.configure(text=(f"Lv {f.payload[u.level_off]} · {nc} class"
+                                     if nc == 1 else
+                                     f"Lv {f.payload[u.level_off]} · {nc} classes")
+                                    + f" · {len(u.masteries)} masteries")
         cid = u.klass
         cur = class_label(cid)
         jp = class_jp(cid)
@@ -814,7 +817,7 @@ class AdvancedMixin(MapPageMixin, TutorialPageMixin, BlessingPageMixin, FastTrav
             state.clear()
             heads = {}
             for key, name, sec, ticked, *group in rows(show_all.get()):
-                if q and q not in str(name).lower() and q not in str(sec).lower():
+                if q and not i18n.matches(q, name, sec):
                     continue
                 parent = ""
                 if group and group[0]:
@@ -918,7 +921,7 @@ class AdvancedMixin(MapPageMixin, TutorialPageMixin, BlessingPageMixin, FastTrav
             return core.with_lists(g, v, v.masteries, classes)
 
         n = len(entries) - unknown
-        what = f"{n} class{'es' if n != 1 else ''} → Master at exp"
+        what = f"{n} class → Master at exp" if n == 1 else f"{n} classes → Master at exp"
         if unknown:
             what += f" ({unknown} with no known Master at value left alone)"
         self._core_edit(edit, what)
@@ -1246,6 +1249,8 @@ class AdvancedMixin(MapPageMixin, TutorialPageMixin, BlessingPageMixin, FastTrav
                         continue
                 if q:
                     hay = (name + " " + (label or "") + " %08x" % fl.hash).lower()
+                    if label and i18n.active():
+                        hay += " " + i18n.tr(label).lower()
                     if q not in hay:
                         continue
                 text = label or (friendly(name) if name else
