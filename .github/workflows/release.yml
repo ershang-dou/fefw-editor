@@ -79,11 +79,11 @@ jobs:
           $name = "FEFW-Save-Editor-$env:TAG"
           $stage = "stage/$name"
           New-Item -ItemType Directory -Force "$stage/icons/items", "$stage/icons/units" | Out-Null
-          Copy-Item "dist/FEFW Save Editor.exe", README.md -Destination $stage
+          Copy-Item "dist/FEFW Save Editor.exe", README.md, README.zh-CN.md -Destination $stage
           Copy-Item docs -Destination $stage -Recurse
           Copy-Item icons/README.md -Destination "$stage/icons"
           Copy-Item icons/items/.gitkeep -Destination "$stage/icons/items"
-          Copy-Item icons/units/.gitkeep -Destination "$stage/icons/units"
+          Copy-Item icons/units/.gitkeep, icons/units/*.png -Destination "$stage/icons/units"
           New-Item -ItemType Directory -Force out | Out-Null
           Compress-Archive -Path "stage/$name" -DestinationPath "out/$name-windows.zip"
           git archive --format zip --prefix "$name-source/" -o "out/$name-source.zip" HEAD
@@ -142,11 +142,11 @@ jobs:
           name="FEFW-Save-Editor-$TAG"
           stage="stage/$name"
           mkdir -p "$stage/icons/items" "$stage/icons/units" out
-          cp dist/fefw-save-editor README.md "$stage/"
+          cp dist/fefw-save-editor README.md README.zh-CN.md "$stage/"
           cp -R docs "$stage/"
           cp icons/README.md "$stage/icons/"
           cp icons/items/.gitkeep "$stage/icons/items/"
-          cp icons/units/.gitkeep "$stage/icons/units/"
+          cp icons/units/.gitkeep icons/units/*.png "$stage/icons/units/"
           tar -C stage -czf "out/$name-linux-x86_64.tar.gz" "$name"
 
       - uses: actions/upload-artifact@v4
