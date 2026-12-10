@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import messagebox, ttk
 
 import fefw_core as core
@@ -95,6 +96,7 @@ def scrolled_tree(master, **kw) -> ttk.Treeview:
     tree.pack(side="left", fill="both", expand=True)
     sb.pack(side="right", fill="y")
     tree.container = frame
+    tree.vscroll = sb
     return tree
 
 
@@ -1831,9 +1833,20 @@ def _build_mounts(self):
     self.pool_tree.heading("bonds", text="Bond points", anchor="w")
     self.pool_tree.column("#0", width=190)
     self.pool_tree.column("kind", width=90)
-    self.pool_tree.column("rider", width=110)
+    self.pool_tree.column("rider", width=150)
     self.pool_tree.column("bonds", width=160)
     self.pool_tree.container.pack(fill="both", expand=True, pady=(6, 6))
+    # portraits sit in the Carried-by cell; older Tk can't draw a cell image,
+    # so those builds place one and this scroll/resize keeps it beside the name
+    pool = self.pool_tree
+
+    def _on_pool_scroll(*args, _tree=pool):
+        _tree.vscroll.set(*args)
+        _layout_pool_portraits(self)
+
+    pool.configure(yscrollcommand=_on_pool_scroll)
+    for seq in ("<Configure>", "<<TreeviewSelect>>", "<ButtonRelease-1>", "<Map>"):
+        pool.bind(seq, lambda e: _layout_pool_portraits(self), add="+")
     row = ttk.Frame(right, style="Card.TFrame")
     row.pack(fill="x")
     for text, cmd in (("Assign to unit", self.assign_battalion),
@@ -1862,10 +1875,122 @@ def _serial_names(self) -> dict[int, str]:
     return {row["person_serial"]: unit_name(p) for p, row in unit_entries.catalog().items()}
 
 
+def _tree_cell_images(tree) -> bool:
+    """Tk 9 draws an image inside one data cell. Tk 8.6 only draws item images
+    in the tree column, which on this table is the animal, not the rider."""
+    known = getattr(tree, "_fefw_cell_images", None)
+    if known is not None:
+        return known
+    try:
+        tree.tk.call(tree, "tag", "cell", "has", "__fefw__")
+    except tk.TclError:
+        known = False
+    else:
+        known = True
+    tree._fefw_cell_images = known
+    return known
+
+
+def _clear_pool_portraits(self):
+    tree = getattr(self, "pool_tree", None)
+    if tree is None:
+        return
+    for tag in list(getattr(self, "_pool_portrait_tags", ())):
+        try:
+            tree.tk.call(tree, "tag", "delete", tag)
+        except tk.TclError:
+            pass
+    self._pool_portrait_tags = []
+    self._pool_portrait_imgs = {}
+    for lbl in getattr(self, "_pool_portrait_labels", {}).values():
+        try:
+            lbl.destroy()
+        except tk.TclError:
+            pass
+    self._pool_portrait_labels = {}
+
+
+def _rider_cell(self, name: str, pid: str = ""):
+    """Text for Carried by, and the portrait that belongs on its left.
+
+    The row's tree image would sit on Entry. That column is the mount or
+    battalion, so the character portrait is kept off it.
+    """
+    img = self._unit_icon(name, pid).get("image")
+    if img is None:
+        return name, None
+    if _tree_cell_images(self.pool_tree):
+        return " " + name, img
+    # Tk 8.6: pad the name so a portrait placed in the cell does not cover it.
+    # Translation keeps the spaces and still translates the name.
+    gap = img.width() + 6
+    font = tkfont.Font(font=self.f_body)
+    spaces = " "
+    while font.measure(spaces) < gap and len(spaces) < 40:
+        spaces += " "
+    return spaces + name, img
+
+
+def _attach_pool_portrait(self, iid: str, img):
+    """Put the rider's portrait on the left of the Carried-by cell."""
+    if img is None:
+        return
+    tree = self.pool_tree
+    self._pool_portrait_imgs[iid] = img
+    if _tree_cell_images(tree):
+        tag = "riderpic-" + iid
+        self._pool_portrait_tags.append(tag)
+        tree.tk.call(tree, "tag", "configure", tag, "-image", img, "-imageanchor", "w")
+        tree.tk.call(tree, "tag", "cell", "add", tag, (iid, "rider"))
+        return
+    lbl = tk.Label(tree, image=img, bd=0, highlightthickness=0, padx=0, pady=0)
+    self._pool_portrait_labels[iid] = lbl
+
+    def press(_e, row=iid):
+        if tree.exists(row):
+            tree.focus_set()
+            tree.selection_set(row)
+            tree.focus(row)
+        return "break"
+
+    def wheel(e):
+        tree.yview_scroll(-1 if e.delta > 0 else 1, "units")
+        return "break"
+
+    lbl.bind("<Button-1>", press)
+    lbl.bind("<MouseWheel>", wheel)
+    lbl.bind("<Button-4>", lambda e: (tree.yview_scroll(-1, "units"), "break")[1])
+    lbl.bind("<Button-5>", lambda e: (tree.yview_scroll(1, "units"), "break")[1])
+
+
+def _layout_pool_portraits(self):
+    """Keep Tk 8.6 portraits on the left of Carried by while the table scrolls."""
+    tree = getattr(self, "pool_tree", None)
+    labels = getattr(self, "_pool_portrait_labels", None)
+    if tree is None or not labels:
+        return
+    selected = set(tree.selection())
+    card, sel = self.p["card"], self.p["sel"]
+    imgs = getattr(self, "_pool_portrait_imgs", {})
+    for iid, lbl in labels.items():
+        img = imgs.get(iid)
+        if img is None or not tree.exists(iid):
+            lbl.place_forget()
+            continue
+        box = tree.bbox(iid, "rider")
+        if not box:
+            lbl.place_forget()
+            continue
+        x, y, _w, h = box
+        lbl.configure(background=sel if iid in selected else card)
+        lbl.place(x=x + 4, y=y + max(0, (h - img.height()) // 2))
+
+
 def refresh_mounts(self):
     if not hasattr(self, "mount_tree"):
         return
     keep_uid, keep_pool = _mount_unit(self), self.pool_tree.selection()
+    _clear_pool_portraits(self)
     self.mount_tree.delete(*self.mount_tree.get_children())
     self.pool_tree.delete(*self.pool_tree.get_children())
     self._mount_rows, self._pool_rows = {}, {}
@@ -1878,7 +2003,7 @@ def refresh_mounts(self):
     for u in layer.find_units(self.sv.payload):
         g = layer.unit_gear(self.sv.payload, u.uid)
         if g:
-            by_number[g.unit_number] = u.name
+            by_number[g.unit_number] = (u.name, u.pid)
         bat = bat_by_unit.get((g.unit_number if g else -1))
         bat_txt = ("Battalion row %d" % bat.row) if bat else "—"
         mnt = layer.ride_label(g.ride) if (g and g.ride) else "—"
@@ -1890,25 +2015,28 @@ def refresh_mounts(self):
             self.mount_tree.selection_set(iid)
     serials = _serial_names(self)
     for i, l in enumerate(layer.battalions(self.sv.payload)):
-        rider = by_number.get(l.owner, "—")
+        rider, pid = by_number.get(l.owner, ("—", ""))
+        shown, img = _rider_cell(self, rider, pid)
         iid = self.pool_tree.insert(
             "", "end", text=f"Battalion row {l.row}",
-            values=("Battalion", rider, ""),
-            **self._unit_icon(rider),
+            values=("Battalion", shown, ""),
             iid="b%d" % i)
         self._pool_rows[iid] = ("battalion", i)
+        _attach_pool_portrait(self, iid, img)
     for i, r in enumerate(layer.mounts(self.sv.payload)):
         meta = layer.ride_names().get(r.id) or {}
         bonds = ", ".join(f"{serials.get(s, '#%d' % s)} {pts} (Lv {layer.bond_level(pts):.1f})"
                           for s, pts in layer.ride_bonds(r))
-        rider = by_number.get(r.owner, "—") if r.owner else "—"
+        rider, pid = by_number.get(r.owner, ("—", "")) if r.owner else ("—", "")
+        shown, img = _rider_cell(self, rider, pid)
         iid = self.pool_tree.insert(
             "", "end", text=layer.ride_label(r),
-            values=(meta.get("type") or "Mount", rider, bonds or "—"),
-            **self._unit_icon(rider),
+            values=(meta.get("type") or "Mount", shown, bonds or "—"),
             iid="m%d" % i)
         self._pool_rows[iid] = ("mount", i)
+        _attach_pool_portrait(self, iid, img)
     self.pool_tree.selection_set([i for i in keep_pool if self.pool_tree.exists(i)])
+    _layout_pool_portraits(self)
 
 
 def _mount_unit(self):
@@ -2274,6 +2402,7 @@ def remove_convoy_item_ui(self):
 for _name in ("push_undo", "undo", "redo", "snapshot_root", "take_snapshot",
               "restore_snapshot", "_build_skill_tab", "refresh_skill_lists",
               "add_skill", "remove_skill", "_build_mounts", "refresh_mounts",
+              "_layout_pool_portraits",
               "assign_battalion", "remove_battalion", "copy_unit_in",
               "remove_current_unit", "revive_current_unit",
               "add_convoy_item_ui", "remove_convoy_item_ui",

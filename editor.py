@@ -781,6 +781,8 @@ class App(AdvancedMixin, tk.Tk):
             if tree is not None:
                 tree.tag_configure("flag_unknown", foreground=p["muted"])
                 tree.tag_configure("empty", foreground=p["faint"])
+        if hasattr(self, "_layout_pool_portraits"):
+            self._layout_pool_portraits()
 
     def toggle_theme(self):
         self.p = PALETTES["light" if self.theme_name() == "dark" else "dark"]
