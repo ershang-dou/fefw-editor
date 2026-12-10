@@ -1,5 +1,7 @@
 # Fortune's Weave Save Editor
 
+[简体中文](README.zh-CN.md)
+
 A save editor for **Fire Emblem: Fortune's Weave** saves made by the Eden
 Switch emulator. It edits your playthrough (units, items, convoy, gold, skills,
 flags) and leaves the game itself alone. Plain Python + Tkinter, one extra
