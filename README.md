@@ -175,7 +175,9 @@ run this branch from source to use everything listed above.
   may ask for confirmation.
 * **Linux (x86-64):** extract the Linux package and run `./fefw-save-editor`.
   It requires glibc 2.35 or newer and runs under X11 or XWayland.
-* **macOS / other platforms:** run from source below.
+* **macOS (Apple Silicon):** unzip the macOS package and open `FEFW Save Editor.app`
+  from that folder. Python is not required. The app is not code-signed, so the
+  first launch needs a Control-click → Open. Intel Macs: run from source below.
 
 Keep the editor in a folder you can write to; its settings are saved beside it.
 
@@ -405,9 +407,9 @@ place names in the same files.
    (`v1.2.1`). Pushing that tag works too.
 
 The workflow ([.github/workflows/release.yml](.github/workflows/release.yml))
-checks the tag matches `__version__`, builds the Windows `.exe` with
-PyInstaller, zips it with the README and the `icons/` folder, adds a source zip
-and publishes the release.
+checks the tag matches `__version__`, builds the Windows `.exe`, the Linux
+binary and the Apple Silicon Mac app with PyInstaller, packs each with the
+README and the `icons/` folder, adds a source zip and publishes the release.
 
 ## Disclaimer
 

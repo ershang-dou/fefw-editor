@@ -95,7 +95,7 @@
 
 * **Windows：** 解压 Windows 压缩包，运行 `FEFW Save Editor.exe`。不需要安装 Python。可执行文件没有代码签名，SmartScreen 可能会要求确认。
 * **Linux（x86-64）：** 解压 Linux 压缩包，运行 `./fefw-save-editor`。需要 glibc 2.35 或更新版本，可在 X11 或 XWayland 下运行。
-* **macOS／其他平台：** 按下方说明从源码运行。
+* **macOS（Apple 芯片）：** 解压 macOS 压缩包，在该文件夹中打开 `FEFW Save Editor.app`。不需要安装 Python。应用没有代码签名，第一次请按住 Control 点按应用并选择“打开”。Intel Mac 按下方说明从源码运行。
 
 请把编辑器放在可以写入的文件夹中；设置会保存在它旁边。
 
@@ -240,7 +240,7 @@ python build_map_spots.py <romfs 文件夹>
 1. 提高 `editor.py` 中的 `__version__`（例如 `"1.2.1"`），并合并到 `main`。
 2. 打开 Actions → **Release** → *Run workflow*，输入对应的标签（`v1.2.1`）。推送该标签也可以。
 
-该工作流（[.github/workflows/release.yml](.github/workflows/release.yml)）会检查标签与 `__version__` 一致，用 PyInstaller 构建 Windows `.exe`，将其与 README 和 `icons/` 文件夹一起打包，附上源码压缩包，并发布。
+该工作流（[.github/workflows/release.yml](.github/workflows/release.yml)）会检查标签与 `__version__` 一致，用 PyInstaller 构建 Windows `.exe`、Linux 可执行文件和 Apple 芯片的 Mac 应用，将它们分别与 README 和 `icons/` 文件夹一起打包，附上源码压缩包，并发布。
 
 ## 免责声明
 

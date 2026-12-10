@@ -1,5 +1,5 @@
-# Builds the Windows .exe, a Linux binary and a source zip, then publishes a
-# GitHub release.
+# Builds the Windows .exe, a Linux binary, an Apple Silicon Mac app and a
+# source zip, then publishes a GitHub release.
 #
 # Release a new version:
 #   1. bump __version__ in editor.py (e.g. "1.0.1") and commit
@@ -154,8 +154,73 @@ jobs:
           name: linux
           path: out/*.tar.gz
 
+  macos:
+    # macos-latest is Apple Silicon. PyInstaller cannot cross-compile, so the
+    # app runs on arm64 Macs; Intel Macs use the source zip.
+    runs-on: macos-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          python -c "import tkinter"
+          pip install -r requirements.txt pyinstaller==6.11.1
+
+      - name: Build app
+        run: >
+          pyinstaller --noconfirm --onefile --windowed
+          --name "FEFW Save Editor"
+          --osx-bundle-identifier com.fortunesweave.save-editor
+          --add-data "unit_catalog.json:." --add-data "unit_ids.json:." --add-data "item_ids.json:." --add-data "job_ids.json:."
+          --add-data "supports.json:." --add-data "support_points.json:." --add-data "item_stack.json:."
+          --add-data "flag_names.json:." --add-data "skill_ids.json:." --add-data "map_spots.json:."
+          --add-data "tutorial_names.json:."
+          --add-data "fast_travel_names.json:."
+          --add-data "deed_names.json:."
+          --add-data "ride_names.json:."
+          --add-data "boon_catalog.json:."
+          --add-data "facility_names.json:."
+          --add-data "zh_names.json:." --add-data "i18n_zh.json:."
+          editor.py
+
+      - name: Check the app starts
+        run: |
+          app="dist/FEFW Save Editor.app"
+          bin="$app/Contents/MacOS/FEFW Save Editor"
+          test -x "$bin"
+          file "$bin"
+          uname -m | grep -q arm64
+          open -n "$app"
+          sleep 8
+          pgrep -f "Contents/MacOS/FEFW Save Editor"
+          pkill -f "Contents/MacOS/FEFW Save Editor" || true
+
+      - name: Package
+        run: |
+          name="FEFW-Save-Editor-$TAG"
+          stage="stage/$name"
+          mkdir -p "$stage/icons/items" "$stage/icons/units" out
+          cp -R "dist/FEFW Save Editor.app" "$stage/"
+          cp README.md README.zh-CN.md "$stage/"
+          cp -R docs "$stage/"
+          cp icons/README.md "$stage/icons/"
+          cp icons/items/.gitkeep "$stage/icons/items/"
+          cp icons/units/.gitkeep icons/units/*.png "$stage/icons/units/"
+          ditto -c -k --keepParent "$stage" "out/$name-macos-arm64.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: out/*.zip
+
   publish:
-    needs: [windows, linux]
+    needs: [windows, linux, macos]
     runs-on: ubuntu-latest
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}

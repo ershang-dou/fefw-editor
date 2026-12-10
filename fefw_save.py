@@ -49,12 +49,28 @@ MAGIC = 0xCDEFBCDD
 HDR_FNV_START = 0x1F
 HDR_FNV_LEN = 0xE0
 HERE = os.path.dirname(os.path.abspath(__file__))
-# Packaged as a single .exe (PyInstaller), the bundled id files are unpacked to a
-# temporary folder that disappears on exit: read data from there, but keep
-# anything the editor writes (settings, money_sig.json) next to the .exe.
+# Packaged with PyInstaller, the bundled id files are unpacked to a temporary
+# folder that disappears on exit: read data from there, but keep anything the
+# editor writes (settings, money_sig.json) next to the program.
 FROZEN = bool(getattr(sys, "frozen", False))
 DATA_DIR = getattr(sys, "_MEIPASS", HERE)
-USER_DIR = os.path.dirname(os.path.abspath(sys.executable)) if FROZEN else HERE
+
+
+def frozen_user_dir(executable: str) -> str:
+    """Folder for settings and icons next to a packaged program.
+
+    A macOS .app runs from Contents/MacOS, so the download folder is the one
+    that contains the bundle, not the folder that contains the bootloader.
+    """
+    exe = os.path.abspath(executable)
+    marker = ".app/Contents/MacOS/"
+    if sys.platform == "darwin" and marker in exe:
+        bundle = exe.split(marker, 1)[0] + ".app"
+        return os.path.dirname(bundle)
+    return os.path.dirname(exe)
+
+
+USER_DIR = frozen_user_dir(sys.executable) if FROZEN else HERE
 ID_MAP_PATH = os.path.join(DATA_DIR, "unit_ids.json")
 ITEM_MAP_PATH = os.path.join(DATA_DIR, "item_ids.json")
 
