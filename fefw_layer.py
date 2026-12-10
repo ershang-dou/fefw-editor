@@ -434,67 +434,35 @@ def convoy_free_gear_slots(payload) -> int:
     return sum(1 for k, s in enumerate(slots) if k in pool and not (s.item and s.qty))
 
 
-def add_convoy_copies(payload: bytearray, item_id: int, qty: int = 1) -> bool:
-    """Add ``qty`` copies of a non-stacking item, each in its own empty slot
-    (always new slots, even when one is already in the convoy).  Raises
-    SaveError, changing nothing, if there is not room for all of them."""
+def _open_convoy(payload):
+    """(save, convoy offset, slots) for a copy of the payload, or None."""
     f = core.SaveFile(bytes(payload))
     at = core.convoy_at(f)
     if at < 0:
-        return False
-    slots = core.convoy_read(f, at)
+        return None
+    return f, at, core.convoy_read(f, at)
+
+
+def _store_convoy(payload, f, at, slots) -> None:
+    payload[:] = core.convoy_write(f, at, slots)
+
+
+def _apply_copies(slots, item_id: int, qty: int) -> None:
+    """Put ``qty`` plain copies into empty gear slots. Raises if they will not fit."""
     pool = _pool_slots()
     free = [k for k, s in enumerate(slots) if k in pool and not (s.item and s.qty)]
     qty = max(1, int(qty))
     if len(free) < qty:
         raise core.SaveError(f"the convoy has room for {len(free)} more non-stacking "
                              f"item(s), not {qty}")
-    for k in free[:qty]:
-        slots[k] = core.Slot(1, core.Item(item_id & 0xFFFFFFFF))
-    payload[:] = core.convoy_write(f, at, slots)
-    return True
-
-
-def set_convoy_copies(payload: bytearray, item_id: int, qty: int) -> bool:
-    """Make the convoy hold exactly ``qty`` plain copies of a non-stacking item
-    (forged copies, which carry extra data, are left alone).  Extra copies are
-    taken from the highest slots.  Raises SaveError if it doesn't fit."""
-    f = core.SaveFile(bytes(payload))
-    at = core.convoy_at(f)
-    if at < 0:
-        return False
     iid = item_id & 0xFFFFFFFF
-    slots = core.convoy_read(f, at)
-    have = [k for k, s in enumerate(slots)
-            if s.item and s.qty and s.item.id == iid and not s.item.extra]
-    if not have and any(s.item and s.qty and s.item.id == iid for s in slots):
-        raise core.SaveError("those are forged copies, each one unique - use Add item "
-                             "to add plain ones")
-    qty = max(0, int(qty))
-    total = sum(slots[k].qty for k in have)
-    if qty == total and all(slots[k].qty == 1 for k in have):
-        return False
-    for k in have[qty:]:
-        slots[k] = core.Slot(0, None)
-    for k in have[:qty]:            # one copy per slot; splits a stack the game wouldn't make
-        slots[k] = core.Slot(1, slots[k].item)
-    payload[:] = core.convoy_write(f, at, slots)
-    need = qty - len(have[:qty])
-    return add_convoy_copies(payload, iid, need) if need > 0 else True
+    for k in free[:qty]:
+        slots[k] = core.Slot(1, core.Item(iid))
 
 
-def add_convoy_slot(payload: bytearray, item_id: int, qty: int = 1) -> bool:
-    """Put a stack in the item's own slot (added to what is there, max 999).
-    Copies of it sitting in other items' slots are moved home with it.  False
-    if the item has no slot or its slot holds another item.  Items that don't
-    stack get one slot per copy instead (add_convoy_copies)."""
-    if not stacks(item_id):
-        return add_convoy_copies(payload, item_id, qty)
-    f = core.SaveFile(bytes(payload))
-    at = core.convoy_at(f)
-    if at < 0:
-        return False
-    slots = core.convoy_read(f, at)
+def _apply_stack(slots, item_id: int, qty: int) -> bool:
+    """Add ``qty`` to the item's own slot, bringing stray copies home. False when
+    it has no slot or that slot holds something else."""
     iid = item_id & 0xFFFFFFFF
     home = convoy_home(iid, len(slots))
     if home is None:
@@ -509,7 +477,94 @@ def add_convoy_slot(payload: bytearray, item_id: int, qty: int = 1) -> bool:
             total += sl.qty
             slots[k] = core.Slot(0, None)
     slots[home] = core.Slot(min(999, total), item)
-    payload[:] = core.convoy_write(f, at, slots)
+    return True
+
+
+def _apply_add(slots, item_id: int, qty: int) -> bool:
+    if not stacks(item_id):
+        _apply_copies(slots, item_id, qty)
+        return True
+    return _apply_stack(slots, item_id, qty)
+
+
+def _apply_set_copies(slots, item_id: int, qty: int) -> bool:
+    """Make the list hold exactly ``qty`` plain copies. False when it already
+    does. Raises when only forged copies exist or the copies will not fit."""
+    iid = item_id & 0xFFFFFFFF
+    have = [k for k, s in enumerate(slots)
+            if s.item and s.qty and s.item.id == iid and not s.item.extra]
+    if not have and any(s.item and s.qty and s.item.id == iid for s in slots):
+        raise core.SaveError("those are forged copies, each one unique - use Add item "
+                             "to add plain ones")
+    qty = max(0, int(qty))
+    total = sum(slots[k].qty for k in have)
+    if qty == total and all(slots[k].qty == 1 for k in have):
+        return False
+    for k in have[qty:]:
+        slots[k] = core.Slot(0, None)
+    for k in have[:qty]:            # one copy per slot; splits a stack the game wouldn't make
+        slots[k] = core.Slot(1, slots[k].item)
+    need = qty - len(have[:qty])
+    if need > 0:
+        _apply_copies(slots, iid, need)
+    return True
+
+
+def add_convoy_copies(payload: bytearray, item_id: int, qty: int = 1) -> bool:
+    """Add ``qty`` copies of a non-stacking item, each in its own empty slot
+    (always new slots, even when one is already in the convoy).  Raises
+    SaveError, changing nothing, if there is not room for all of them."""
+    opened = _open_convoy(payload)
+    if opened is None:
+        return False
+    f, at, slots = opened
+    _apply_copies(slots, item_id, qty)
+    _store_convoy(payload, f, at, slots)
+    return True
+
+
+def set_convoy_copies(payload: bytearray, item_id: int, qty: int) -> bool:
+    """Make the convoy hold exactly ``qty`` plain copies of a non-stacking item
+    (forged copies, which carry extra data, are left alone).  Extra copies are
+    taken from the highest slots.  Raises SaveError if it doesn't fit."""
+    opened = _open_convoy(payload)
+    if opened is None:
+        return False
+    f, at, slots = opened
+    if not _apply_set_copies(slots, item_id, qty):
+        return False
+    _store_convoy(payload, f, at, slots)
+    return True
+
+
+def set_convoy_counts(payload: bytearray, pairs) -> bool:
+    """Set plain-copy counts for many items in one rewrite. ``pairs`` is
+    (item id, quantity). Raises, changing nothing, if any of them will not fit."""
+    opened = _open_convoy(payload)
+    if opened is None:
+        return False
+    f, at, slots = opened
+    changed = False
+    for iid, qty in pairs:
+        changed = _apply_set_copies(slots, iid, qty) or changed
+    if not changed:
+        return False
+    _store_convoy(payload, f, at, slots)
+    return True
+
+
+def add_convoy_slot(payload: bytearray, item_id: int, qty: int = 1) -> bool:
+    """Put a stack in the item's own slot (added to what is there, max 999).
+    Copies of it sitting in other items' slots are moved home with it.  False
+    if the item has no slot or its slot holds another item.  Items that don't
+    stack get one slot per copy instead (add_convoy_copies)."""
+    opened = _open_convoy(payload)
+    if opened is None:
+        return False
+    f, at, slots = opened
+    if not _apply_add(slots, item_id, qty):
+        return False
+    _store_convoy(payload, f, at, slots)
     return True
 
 
@@ -554,17 +609,10 @@ def strongest_of_kind(kind: str) -> list:
     return [iid for _lvl, iid in best.values()]
 
 
-def fill_materials(payload: bytearray, qty: int) -> "tuple[int, int, int, int]":
-    """Every material to `qty`, each in its own slot.  Stacks sitting in some
-    other item's slot (1.3.1 put them in the first empty one) are moved home.
-    The slot count stays the same.  Returns (already there and set, added,
-    moved home, blocked because their slot holds something else)."""
-    f = core.SaveFile(bytes(payload))
-    at = core.convoy_at(f)
-    if at < 0:
-        return 0, 0, 0, 0
+def _apply_materials(slots, qty: int) -> "tuple[int, int, int, int]":
+    """Set every material stack to ``qty`` in place. Returns (already there and
+    set, added, moved home, blocked because their slot holds something else)."""
     qty = max(1, min(0xFFFF, int(qty)))
-    slots = core.convoy_read(f, at)
     mats = material_ids()
     home = {iid: convoy_home(iid, len(slots)) for iid in mats}
     stray = set()
@@ -590,22 +638,66 @@ def fill_materials(payload: bytearray, qty: int) -> "tuple[int, int, int, int]":
                 moved += 1
             else:
                 added += 1
-    payload[:] = core.convoy_write(f, at, slots)
     return kept, added, moved, blocked
+
+
+def fill_materials(payload: bytearray, qty: int) -> "tuple[int, int, int, int]":
+    """Every material to `qty`, each in its own slot.  Stacks sitting in some
+    other item's slot (1.3.1 put them in the first empty one) are moved home.
+    The slot count stays the same.  Returns (already there and set, added,
+    moved home, blocked because their slot holds something else)."""
+    opened = _open_convoy(payload)
+    if opened is None:
+        return 0, 0, 0, 0
+    f, at, slots = opened
+    mats = _apply_materials(slots, qty)
+    _store_convoy(payload, f, at, slots)
+    return mats
+
+
+def stock_convoy(payload: bytearray, ids, qty: int, materials: bool = False):
+    """Add every id, then stock materials, in one rewrite.
+
+    Returns (items added, material counts). The payload is left unchanged when
+    nothing was added or restocked. Raises, also unchanged, when non-stacking
+    copies will not fit.
+    """
+    opened = _open_convoy(payload)
+    mats = (0, 0, 0, 0)
+    if opened is None:
+        return 0, mats
+    f, at, slots = opened
+    n = 0
+    for iid in ids:
+        if _apply_add(slots, iid, qty):
+            n += 1
+    if materials:
+        mats = _apply_materials(slots, qty)
+    if n or any(mats[:3]):
+        _store_convoy(payload, f, at, slots)
+    return n, mats
 
 
 def remove_convoy_slot(payload: bytearray, slot: int) -> bool:
     """Empty one slot; the slots after it stay where they are."""
-    f = core.SaveFile(bytes(payload))
-    at = core.convoy_at(f)
-    if at < 0:
-        return False
-    slots = core.convoy_read(f, at)
-    if not (0 <= slot < len(slots)) or not slots[slot].item:
-        return False
-    slots[slot] = core.Slot(0, None)
-    payload[:] = core.convoy_write(f, at, slots)
-    return True
+    return clear_convoy_slots(payload, (slot,)) > 0
+
+
+def clear_convoy_slots(payload: bytearray, indexes) -> int:
+    """Empty every listed slot in one rewrite. Slots after them stay put.
+    Returns how many occupied slots were cleared."""
+    opened = _open_convoy(payload)
+    if opened is None:
+        return 0
+    f, at, slots = opened
+    n = 0
+    for slot in indexes:
+        if 0 <= slot < len(slots) and slots[slot].item:
+            slots[slot] = core.Slot(0, None)
+            n += 1
+    if n:
+        _store_convoy(payload, f, at, slots)
+    return n
 
 
 # --------------------------------------------------------------------------

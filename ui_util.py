@@ -5,6 +5,7 @@ Kept in its own module because editor_advanced.py cannot import editor.py
 """
 from __future__ import annotations
 
+import time
 import tkinter as tk
 from tkinter import ttk
 
@@ -12,6 +13,137 @@ from tkinter import ttk
 # id(tree) -> {"ready": bool, "anchor": str | None, "drag": bool}
 _STATE: dict[int, dict] = {}
 _LAST_TREE: "ttk.Treeview | None" = None
+
+
+class BusyWindow:
+    """Progress window for a long edit.
+
+    The window stays hidden unless the edit is still running after a short
+    wait, so a quick change does not flash a dialog. Once it is up, save scans
+    call pulse(), which repaints the bar and returns to the event loop often
+    enough that the editor does not look frozen. Closing it is ignored: the
+    edit commits only after every target has been prepared.
+    """
+
+    def __init__(self, app, title: str, *, hold: bool = False):
+        self.app = app
+        self.title = title
+        self.t0 = time.monotonic()
+        self.shown = False
+        self.win = None
+        self.msg = None
+        self.bar = None
+        self._pumping = False
+        self._cursor = ""
+        self._watching = False
+        self._text = "Working…"
+        self._lo = 0.0
+        self._hi = 0.92
+        self._pos = 0.0
+        self._paint = 0.0
+        try:
+            self._cursor = app.cget("cursor")
+        except tk.TclError:
+            self._cursor = ""
+        # A batch the user just started shows the bar at once. Mirrored edits
+        # wait, so a quick change across two saves does not flash a dialog.
+        if hold:
+            try:
+                self._show()
+            except tk.TclError:
+                self.close()
+                raise
+
+    def detail(self, text: str, start: float, end: float) -> None:
+        self._text = text
+        self._lo = start
+        self._hi = end
+        self._pos = start
+        self._touch()
+
+    def pulse(self) -> None:
+        now = time.monotonic()
+        if self.shown and now - self._paint < 0.05:
+            return
+        if not self.shown and now - self.t0 < 0.4:
+            return
+        span = self._hi - self._lo
+        if span > 0:
+            self._pos = min(self._hi - span * 0.04, self._pos + span * 0.07)
+        self._paint = now
+        self._touch()
+
+    def close(self) -> None:
+        self._watch(False)
+        win, self.win = self.win, None
+        self.shown = False
+        if win is None:
+            return
+        try:
+            win.grab_release()
+        except tk.TclError:
+            pass
+        try:
+            win.destroy()
+        except tk.TclError:
+            pass
+
+    def _watch(self, on: bool) -> None:
+        if on == self._watching:
+            return
+        self._watching = on
+        try:
+            self.app.configure(cursor="watch" if on else self._cursor)
+            if on:
+                self.app.update_idletasks()
+        except tk.TclError:
+            pass
+
+    def _show(self) -> None:
+        self.shown = True
+        self._watch(True)
+        win = self.win = tk.Toplevel(self.app)
+        win.title(self.title)
+        win.transient(self.app)
+        win.resizable(False, False)
+        win.protocol("WM_DELETE_WINDOW", lambda: None)
+        try:
+            win.configure(background=self.app.p["bg"])
+        except tk.TclError:
+            pass
+        box = ttk.Frame(win, padding=(18, 16))
+        box.pack(fill="both", expand=True)
+        self.msg = ttk.Label(box, text=self._text, wraplength=400, justify="left")
+        self.msg.pack(anchor="w", fill="x")
+        self.bar = ttk.Progressbar(box, maximum=1000, mode="determinate", length=400)
+        self.bar.pack(fill="x", pady=(12, 8))
+        ttk.Label(box, text="Leave this window open. The editor will respond again when this finishes.",
+                  style="Muted.TLabel", wraplength=400, justify="left").pack(anchor="w")
+        self.app.place_dialog(win, 460, 176)
+        try:
+            win.grab_set()
+            win.focus_set()
+        except tk.TclError:
+            pass
+
+    def _touch(self) -> None:
+        if self._pumping:
+            return
+        if not self.shown and time.monotonic() - self.t0 < 0.4:
+            return
+        if not self.shown:
+            self._show()
+        if self.win is None or self.msg is None:
+            return
+        self._pumping = True
+        try:
+            self.msg.configure(text=self._text)
+            self.bar.configure(value=max(0, min(1000, int(self._pos * 1000))))
+            self.win.update()
+        except tk.TclError:
+            pass
+        finally:
+            self._pumping = False
 
 
 def last_tree() -> "ttk.Treeview | None":

@@ -18,6 +18,23 @@ from dataclasses import dataclass, field
 
 MAGIC = 0xCDEFBCDD
 
+# The editor sets this while a long edit is on screen. A full save scan is the
+# slow part; calling back every so often lets that window repaint and keeps the
+# process responsive. Nothing in the format depends on it.
+_pulse = None
+
+
+def set_pulse(fn) -> None:
+    """Install a progress callback, or None to clear it."""
+    global _pulse
+    _pulse = fn
+
+
+def _beat(step: int) -> None:
+    # Every 32KB of a scan. The callback decides how often to actually repaint.
+    if _pulse is not None and step and (step & 0x7FFF) == 0:
+        _pulse()
+
 BLOCK_NAMES = [
     "Header", "GameSound", "GameSchedule", "GameUserData", "HubData",
     "GmapSpotMgr", "GmapTroopMgr", "GameGmapData", "GameRestartData",
@@ -220,6 +237,7 @@ class SaveTree:
         starts, ends = [], []
         n = len(payload)
         for i in range(0, n - 84 + 1, 4):
+            _beat(i)
             v = struct.unpack_from("<I", payload, i)[0]
             if v >> 24:
                 continue
@@ -428,7 +446,9 @@ class SaveTree:
         new[0:at] = old[0:at]
         new[at:at + len(insert)] = insert
         new[at + len(insert):] = old[stop:]
-        for r in self.refs:
+        for ri, r in enumerate(self.refs):
+            if _pulse is not None and ri and ri % 2048 == 0:
+                _pulse()
             if at <= r.at < stop:
                 continue
             pos = r.at + delta if r.at >= stop else r.at
@@ -1131,9 +1151,23 @@ def flag_bytes(fl: Flag, value: int) -> bytes:
     return struct.pack("<i", value) if fl.wide else bytes([value & 0xFF])
 
 
-def flag_rebuild(f: SaveFile, fm: FlagMap, keep, extra: bytes = b"") -> bytearray:
+def _flag_extra(hash_: int, value: int) -> bytes:
+    b = bytearray(struct.pack("<I", hash_))
+    if 0 <= value <= 254:
+        b.append(value)
+    else:
+        b.append(0xFF)
+        b += struct.pack("<i", value)
+    return bytes(b)
+
+
+def flag_rebuild(f: SaveFile, fm: FlagMap, keep, extra: bytes = b"",
+                 added: int | None = None) -> bytearray:
     p = f.payload
-    n = len(keep) + (1 if extra else 0)
+    # `added` is how many flag records sit in `extra`. One record is the
+    # historical case (flag_add), so omitting it still counts a non-empty
+    # extra as a single flag.
+    n = len(keep) + ((1 if extra else 0) if added is None else added)
     if n > 65535:
         raise SaveError("the map is full")
     b = bytearray([p[fm.start + 4]]) + struct.pack("<H", n)
@@ -1147,13 +1181,24 @@ def flag_rebuild(f: SaveFile, fm: FlagMap, keep, extra: bytes = b"") -> bytearra
 def flag_add(f: SaveFile, fm: FlagMap, hash_: int, value: int) -> bytearray:
     if any(fl.hash == hash_ for fl in fm.flags):
         raise SaveError("the map already has this flag")
-    b = bytearray(struct.pack("<I", hash_))
-    if 0 <= value <= 254:
-        b.append(value)
-    else:
-        b.append(0xFF)
-        b += struct.pack("<i", value)
-    return flag_rebuild(f, fm, fm.flags, bytes(b))
+    return flag_rebuild(f, fm, fm.flags, _flag_extra(hash_, value))
+
+
+def flag_add_many(f: SaveFile, fm: FlagMap, items) -> bytearray:
+    """Add every (hash, value) in one rewrite. Raises, changing nothing, if any
+    hash is already in the map or the map cannot hold them all."""
+    have = {fl.hash for fl in fm.flags}
+    extra = bytearray()
+    n = 0
+    for hash_, value in items:
+        if hash_ in have:
+            raise SaveError("the map already has this flag")
+        have.add(hash_)
+        extra += _flag_extra(hash_, value)
+        n += 1
+    if n == 0:
+        return bytearray(f.payload)
+    return flag_rebuild(f, fm, fm.flags, bytes(extra), added=n)
 
 
 def flag_set(f: SaveFile, fm: FlagMap, hash_: int, value: int) -> bytearray:

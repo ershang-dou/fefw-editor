@@ -1858,7 +1858,16 @@ class App(AdvancedMixin, tk.Tk):
         self.mtimes[key] = mtime
         return sv
 
+    def _reject_if_busy(self) -> bool:
+        """True while a batch edit is running, so a shortcut cannot start another."""
+        if getattr(self, "_busy_edit", False):
+            self.flash("Wait for the current edit to finish.", "info")
+            return True
+        return False
+
     def open_dialog(self):
+        if self._reject_if_busy():
+            return
         if not self._confirm_discard("open another folder"):
             return
         start = self.folder or default_save_dir() or os.path.expanduser("~")
@@ -2023,7 +2032,7 @@ class App(AdvancedMixin, tk.Tk):
         return True
 
     def reload(self):
-        if not self.folder:
+        if self._reject_if_busy() or not self.folder:
             return
         if self.dirty and not messagebox.askyesno(
                 APP_NAME, f"Reload from disk and throw away the unsaved changes in "
@@ -2035,7 +2044,7 @@ class App(AdvancedMixin, tk.Tk):
         self.flash("Re-read every slot from disk.", "ok")
 
     def save_all(self) -> bool:
-        if not self.sv:
+        if self._reject_if_busy() or not self.sv:
             return False
         self._commit_form()
         if not self.dirty:
@@ -2116,6 +2125,8 @@ class App(AdvancedMixin, tk.Tk):
         return True
 
     def on_close(self):
+        if self._reject_if_busy():
+            return
         self._commit_form()
         if not self._confirm_discard("quit"):
             return
@@ -2843,12 +2854,12 @@ class App(AdvancedMixin, tk.Tk):
         gear = sorted({self._conv_row(s).iid for s in slots
                        if self._conv_row(s) and not layer.stacks(self._conv_row(s).iid)})
         if gear:
-            for iid in gear:
-                if not self._core_edit(
-                        lambda f, i=iid: (layer.set_convoy_copies(f.payload, i, qty)
-                                          and f.payload) or None,
-                        f"Convoy: {item_label(iid)} ×{qty} (one slot per copy)"):
-                    break
+            what = (f"Convoy: {item_label(gear[0])} ×{qty} (one slot per copy)" if len(gear) == 1
+                    else f"Convoy: {len(gear)} items ×{qty} (one slot per copy)")
+            self._core_edit(
+                lambda f: (layer.set_convoy_counts(f.payload, [(i, qty) for i in gear])
+                           and f.payload) or None,
+                what, busy="Setting convoy quantities" if len(gear) > 1 else None)
             slots = [s for s in slots if self._conv_row(s) and layer.stacks(self._conv_row(s).iid)]
             if not slots:
                 self.refresh_convoy()

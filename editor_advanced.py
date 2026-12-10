@@ -37,7 +37,7 @@ import facilities
 import tutorials
 import flag_labels
 import class_mastery
-from ui_util import enable_multi_select
+from ui_util import BusyWindow, enable_multi_select
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "Fortune's Weave Save Editor"
@@ -179,36 +179,64 @@ class AdvancedMixin(MapPageMixin, TutorialPageMixin, BlessingPageMixin, FastTrav
         sv._core_cache = (key, f)
         return f
 
-    def _core_edit(self, fn, what: str) -> bool:
-        """Preflight every target, then stage one undoable multi-slot edit."""
-        if not self.sv:
+    def _core_edit(self, fn, what: str, *, busy: str | None = None) -> bool:
+        """Preflight every target, then stage one undoable multi-slot edit.
+
+        ``busy`` names a batch the user is waiting on (adding a whole item
+        type, removing many rows). A progress window appears if the edit is
+        still running after a short moment, including when one change is
+        mirrored into several saves. Nothing is written until every target
+        has been prepared, so closing the window is not offered.
+        """
+        if not self.sv or getattr(self, "_busy_edit", False):
             return False
         self._commit_form()
-        changes = []
-        for sv in self._targets():
-            try:
-                f = core.SaveFile(bytes(sv.payload))
-                new = fn(f)
-            except Exception as exc:          # noqa: BLE001 — atomic preflight
-                self.flash(f'Nothing changed: {os.path.basename(sv.path)} — {exc}', 'error')
+        targets = list(self._targets())
+        title = busy or ("Applying the edit" if len(targets) > 1 else None)
+        dialog = None
+        self._busy_edit = title is not None
+        try:
+            if title:
+                dialog = BusyWindow(self, title, hold=busy is not None)
+                core.set_pulse(dialog.pulse)
+            changes = []
+            total = len(targets)
+            for i, sv in enumerate(targets):
+                if dialog is not None:
+                    dialog.detail(
+                        f"Writing {os.path.basename(sv.path)} ({i + 1}/{total})",
+                        0.92 * i / total, 0.92 * (i + 1) / total)
+                try:
+                    f = core.SaveFile(bytes(sv.payload))
+                    new = fn(f)
+                except Exception as exc:      # noqa: BLE001 — atomic preflight
+                    self.flash(f'Nothing changed: {os.path.basename(sv.path)} — {exc}', 'error')
+                    return False
+                if new is None or bytes(new) == bytes(sv.payload):
+                    continue
+                changes.append((sv, bytearray(new)))
+            if not changes:
+                self.flash(f'Already set: {what}.', 'info')
                 return False
-            if new is None or bytes(new) == bytes(sv.payload):
-                continue
-            changes.append((sv, bytearray(new)))
-        if not changes:
-            self.flash(f'Already set: {what}.', 'info')
-            return False
-        touched = [sv for sv, _ in changes]
-        self.push_undo(slots=touched)
-        for sv, new in changes:
-            sv.payload = new
-            sv.scan()
-            sv._core_cache = None
-        self._touch(touched)
-        self.refresh_after_core()
-        where = f" in {len(touched)} slots" if len(touched) > 1 else ""
-        self.flash(f"{what}{where} — Ctrl+S to write it.", "ok")
-        return True
+            if dialog is not None:
+                dialog.detail("Updating the lists…", 0.92, 1.0)
+                core.set_pulse(None)
+            touched = [sv for sv, _ in changes]
+            self.push_undo(slots=touched)
+            for sv, new in changes:
+                sv.payload = new
+                sv.scan()
+                sv._core_cache = None
+            self._touch(touched)
+            self.refresh_after_core()
+            where = f" in {len(touched)} slots" if len(touched) > 1 else ""
+            self.flash(f"{what}{where} — Ctrl+S to write it.", "ok")
+            return True
+        finally:
+            core.set_pulse(None)
+            self._busy_edit = False
+            if dialog is not None:
+                dialog.close()
 
     def refresh_after_core(self):
         keep = self.uid
@@ -1386,20 +1414,16 @@ class AdvancedMixin(MapPageMixin, TutorialPageMixin, BlessingPageMixin, FastTrav
         hashes = [h for _p, h in todo]
 
         def edit(g):
-            for h in hashes:
-                ms = core.flag_maps(g)
-                m = next((x for x in ms if x.index == target), ms[0] if ms else None)
-                if m is None:
-                    return None
-                out = core.flag_add(g, m, h, 1)
-                if out is None:
-                    return None
-                g = core.SaveFile(out)
-            return g.payload
+            ms = core.flag_maps(g)
+            m = next((x for x in ms if x.index == target), ms[0] if ms else None)
+            if m is None:
+                return None
+            return core.flag_add_many(g, m, [(h, 1) for h in hashes])
 
         pair = todo[0][0]
         who = pair["b_en"] if len(todo) == 1 else f"{len(todo)} partners"
-        self._core_edit(edit, f"Support {pair['a_en']} – {who} ({rank}) seen")
+        self._core_edit(edit, f"Support {pair['a_en']} – {who} ({rank}) seen",
+                        busy="Recording support conversations" if len(hashes) > 1 else None)
         self.refresh_support_chars()
 
     def sup_forget_rank(self):
@@ -1615,10 +1639,14 @@ def _restore_history(self, source, destination, message):
 
 
 def undo(self):
+    if self._reject_if_busy():
+        return
     _restore_history(self, '_undo_stack', '_redo_stack', 'Undone — Ctrl+Y puts it back.')
 
 
 def redo(self):
+    if self._reject_if_busy():
+        return
     _restore_history(self, '_redo_stack', '_undo_stack', 'Redone.')
 
 
@@ -2210,12 +2238,12 @@ def add_convoy_bulk_ui(self):
     res = {}
 
     def run(f):
-        n = sum(1 for i in ids if layer.add_convoy_slot(f.payload, i, qty))
-        mats = layer.fill_materials(f.payload, qty) if MATERIALS in chosen else (0, 0, 0, 0)
+        n, mats = layer.stock_convoy(f.payload, ids, qty, MATERIALS in chosen)
         res.setdefault("r", (n, mats))
         return f.payload if n or any(mats[:3]) else None
 
-    if self._core_edit(run, f"Convoy: all {label} ×{qty}"):
+    if self._core_edit(run, f"Convoy: all {label} ×{qty}",
+                       busy="Adding items to the convoy"):
         n, (kept, added, _moved, blocked) = res.get("r", (0, (0, 0, 0, 0)))
         skipped = len(ids) - n + blocked
         msg = f"Added {n + added} items ×{qty} ({label})"
@@ -2224,7 +2252,6 @@ def add_convoy_bulk_ui(self):
         if skipped:
             msg += f" — {skipped} skipped (their slot holds another item)"
         self.flash(msg + " — Ctrl+S to write it.", "warn" if skipped else "ok")
-    self.refresh_convoy()
 
 
 def remove_convoy_item_ui(self):
@@ -2232,11 +2259,15 @@ def remove_convoy_item_ui(self):
     if not slots:
         self.flash("Pick a convoy row first.", "info")
         return
-    for slot in sorted(slots, reverse=True):
-        self._core_edit(
-            lambda f, s=slot: (layer.remove_convoy_slot(f.payload, s) and f.payload) or None,
-            f"Convoy: removed slot {slot + 1}")
-    self.refresh_convoy()
+    slots = sorted(slots, reverse=True)
+    what = (f"Convoy: removed slot {slots[0] + 1}" if len(slots) == 1
+            else f"Removed {len(slots)} convoy slots")
+
+    def run(f):
+        n = layer.clear_convoy_slots(f.payload, slots)
+        return f.payload if n else None
+
+    self._core_edit(run, what, busy="Removing convoy items" if len(slots) > 1 else None)
 
 
 # everything above is a plain function taking the app; attach it to the mixin
