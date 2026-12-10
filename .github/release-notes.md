@@ -1,3 +1,19 @@
+## What's new
+
+- **Simplified Chinese interface.** Switch with the 中文 / EN button in the header. Character, class, item, skill, mount and place names use the game's own Chinese text. A Chinese README is included.
+- **Character portraits.** Named characters show their portrait beside the name in unit lists, Supports, Classes, Mounts and Add Unit. Stable and battalion rows show the rider who carries them.
+- **Apple Silicon Mac build.** Unzip and open `FEFW Save Editor.app` — no Python needed. Intel Macs still use the source zip.
+- Progress windows stay open during long convoy and support edits so the editor does not look frozen.
+
+Also included from recent work: mounts and bonds, Notable Deeds and Karma, class checklists, drag-and-drop items, and bulk convoy adds.
+
+## 更新内容
+
+- **简体中文界面。** 标题栏点「中文 / EN」即可切换。角色、兵种、道具、技能、坐骑和地名采用游戏官方中文。附带中文 README。
+- **角色头像。** 单位列表、支援、兵种、坐骑与添加单位等处，具名角色名称旁显示头像；厩舍与营部行显示携带者。
+- **Apple 芯片 Mac 包。** 解压后打开 `FEFW Save Editor.app`，无需安装 Python。Intel Mac 请使用源码包。
+- 批量编辑道具袋或支援时会显示进度，界面不再长时间无响应。
+
 ## Download
 
 | File | For |
