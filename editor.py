@@ -867,11 +867,30 @@ class App(AdvancedMixin, tk.Tk):
         folder = os.path.join(ICON_DIR, "units")
         if not os.path.isdir(folder):
             return None
-        for stem in (name, _slug(name), pid):
+        stems: list[str] = []
+        base = name.split(" (", 1)[0].strip()
+        for stem in (name, _slug(name), base, _slug(base), pid):
+            if stem and stem not in stems:
+                stems.append(stem)
+        for stem in stems:
             path = os.path.join(folder, stem + ".png")
             if os.path.isfile(path):
                 return self._load_png(path, size)
         return None
+
+    def _unit_icon(self, name: str, pid: str = ""):
+        """Portrait beside a character name, or a coloured dot when none is shipped.
+
+        Empty / dash labels (unassigned riders, blank rows) get no image.
+        Returns insert kwargs so Treeview never sees image=None (Tcl rejects it).
+        """
+        label = (name or "").strip()
+        if not label or label in ("—", "-", "–"):
+            return {}
+        img = self.unit_image(label, pid, 24)
+        if img is None:
+            img = self._dot(_name_color(label), 10)
+        return {"image": img}
 
     def _build_item_rows(self):
         rows = []
@@ -1600,9 +1619,10 @@ class App(AdvancedMixin, tk.Tk):
             if party is not None and ("PID_" + jp) not in party:
                 continue
             top = self._top_points(jp, points)
-            iid = self.sup_char_tree.insert("", "end", text=en,
-                                            values=(len(rec.get("partners") or []),
-                                                    "" if top is None else f"{top:,}"))
+            iid = self.sup_char_tree.insert(
+                "", "end", text=" " + en, **self._unit_icon(en, "PID_" + jp),
+                values=(len(rec.get("partners") or []),
+                        "" if top is None else f"{top:,}"))
             self._sup_rows[iid] = (jp, rec)
             iids[jp] = iid
             n += 1
@@ -1649,7 +1669,8 @@ class App(AdvancedMixin, tk.Tk):
                 seen_pairs += 1
             pts = pa["points"]
             iid = self.sup_tree.insert(
-                "", "end", text=pa["en"],
+                "", "end", text=" " + pa["en"],
+                **self._unit_icon(pa["en"], "PID_" + pa["jp"]),
                 values=(pa["jp"],
                         "—" if pts is None else f"{pts:,}",
                         "—" if pts is None else supports.level_of(pts),
@@ -1710,7 +1731,7 @@ class App(AdvancedMixin, tk.Tk):
             return
         _h, pts, _jp = pt[sel[0]]
         self.sup_pt_var.set("" if pts is None else str(pts))
-        name = self.sup_tree.item(sel[0], "text")
+        name = self.sup_tree.item(sel[0], "text").strip()
         self.sup_pt_lbl.configure(
             text=(f"{name}: {pts:,} of {supports.max_points():,} points · "
                   f"level {supports.level_of(pts)}"
@@ -2240,7 +2261,7 @@ class App(AdvancedMixin, tk.Tk):
                 continue
             label = u.name + (" (withdrawn)" if getattr(u, "withdrawn", False) else "")
             tree.insert("", "end", iid=str(u.uid), text=" " + label,
-                        image=self._dot(_name_color(u.name), 10),
+                        **self._unit_icon(u.name, u.pid),
                         values=(numbers.get(u.uid, '—'), u.level), tags=("enemy",) if enemy else ())
             shown += 1
         total = sum(1 for u in units if self.show_enemies.get() or not is_enemy(u))

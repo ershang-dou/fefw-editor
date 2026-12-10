@@ -127,7 +127,9 @@ class UnitEntryPageMixin:
             for h,r in sorted(cat.items(),key=lambda item:item[1]['name'].casefold()):
                 label=class_label(int(r['class'],16))
                 if q and q not in f"{r['name']} {r['pid']} {label} {states[h]} {i18n.tr(r['name'])}".casefold():continue
-                tree.insert('','end',iid=f'{h:08x}',text=r['name'],values=(label,states[h]))
+                tree.insert('','end',iid=f'{h:08x}',text=' '+r['name'],
+                            **self._unit_icon(r['name'], r.get('pid') or ''),
+                            values=(label,states[h]))
             if keep and tree.exists(keep[0]):tree.selection_set(keep)
             choose()
         def commit():

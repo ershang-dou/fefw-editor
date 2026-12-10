@@ -607,6 +607,7 @@ class AdvancedMixin(MapPageMixin, TutorialPageMixin, BlessingPageMixin, FastTrav
         first = None
         rows = []
         name_of: dict[int, str] = {}
+        pid_of: dict[int, str] = {}
         by_start = {u.start: u for u in f.units()}
         for u in f.units():
             meta = unit_ids().get(u.person & 0xFFFFFFFF) or {}
@@ -615,13 +616,16 @@ class AdvancedMixin(MapPageMixin, TutorialPageMixin, BlessingPageMixin, FastTrav
             label = name + ("" if kind == "char" else f"  · {kind}")
             rows.append((0 if kind == "char" else 1, label.lower(), u.start, label))
             name_of[u.start] = name
+            pid_of[u.start] = meta.get("pid") or ""
         rows.sort()
         for _k, _s, start, label in rows:
             if q and not i18n.matches(q, label, name_of.get(start, "")):
                 continue
             u = by_start[start]
             lv = f.payload[u.level_off]
-            iid = self.cls_unit_tree.insert("", "end", text=label, values=(lv,))
+            iid = self.cls_unit_tree.insert(
+                "", "end", text=" " + label, values=(lv,),
+                **self._unit_icon(name_of.get(start, ""), pid_of.get(start, "")))
             self._cls_rows[iid] = u.start
             if first is None:
                 first = iid
@@ -1458,9 +1462,10 @@ class AdvancedMixin(MapPageMixin, TutorialPageMixin, BlessingPageMixin, FastTrav
             return
         value = max(0, min(int(value), supports.max_points()))
         a_en = self.sup_name.cget("text")
-        todo = [(pt[i][0], self.sup_tree.item(i, "text")) for i in rows if pt[i][1] != value]
+        todo = [(pt[i][0], self.sup_tree.item(i, "text").strip())
+                for i in rows if pt[i][1] != value]
         if not todo:
-            who = (self.sup_tree.item(rows[0], "text") if len(rows) == 1
+            who = (self.sup_tree.item(rows[0], "text").strip() if len(rows) == 1
                    else f"all {len(rows)} partners")
             self.flash(f"{a_en} – {who} already at {value:,} points.", "info")
             return
@@ -1849,25 +1854,31 @@ def refresh_mounts(self):
         bat = bat_by_unit.get((g.unit_number if g else -1))
         bat_txt = ("Battalion row %d" % bat.row) if bat else "—"
         mnt = layer.ride_label(g.ride) if (g and g.ride) else "—"
-        iid = self.mount_tree.insert("", "end", text=u.name, values=(bat_txt, mnt))
+        iid = self.mount_tree.insert(
+            "", "end", text=" " + u.name, values=(bat_txt, mnt),
+            **self._unit_icon(u.name, u.pid))
         self._mount_rows[iid] = u.uid
         if u.uid == keep_uid:
             self.mount_tree.selection_set(iid)
     serials = _serial_names(self)
     for i, l in enumerate(layer.battalions(self.sv.payload)):
-        iid = self.pool_tree.insert("", "end", text=f"Battalion row {l.row}",
-                                    values=("Battalion", by_number.get(l.owner, "—"), ""),
-                                    iid="b%d" % i)
+        rider = by_number.get(l.owner, "—")
+        iid = self.pool_tree.insert(
+            "", "end", text=f"Battalion row {l.row}",
+            values=("Battalion", rider, ""),
+            **self._unit_icon(rider),
+            iid="b%d" % i)
         self._pool_rows[iid] = ("battalion", i)
     for i, r in enumerate(layer.mounts(self.sv.payload)):
         meta = layer.ride_names().get(r.id) or {}
         bonds = ", ".join(f"{serials.get(s, '#%d' % s)} {pts} (Lv {layer.bond_level(pts):.1f})"
                           for s, pts in layer.ride_bonds(r))
-        iid = self.pool_tree.insert("", "end", text=layer.ride_label(r),
-                                    values=(meta.get("type") or "Mount",
-                                            by_number.get(r.owner, "—") if r.owner else "—",
-                                            bonds or "—"),
-                                    iid="m%d" % i)
+        rider = by_number.get(r.owner, "—") if r.owner else "—"
+        iid = self.pool_tree.insert(
+            "", "end", text=layer.ride_label(r),
+            values=(meta.get("type") or "Mount", rider, bonds or "—"),
+            **self._unit_icon(rider),
+            iid="m%d" % i)
         self._pool_rows[iid] = ("mount", i)
     self.pool_tree.selection_set([i for i in keep_pool if self.pool_tree.exists(i)])
 
