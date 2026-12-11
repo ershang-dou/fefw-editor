@@ -2,10 +2,12 @@
 
 [简体中文](README.zh-CN.md)
 
-A save editor for **Fire Emblem: Fortune's Weave** saves made by the Eden
-Switch emulator. It edits your playthrough (units, items, convoy, gold, skills,
+A save editor for **Fire Emblem: Fortune's Weave** saves from any source, as
+long as they are from that game. Sources include, but are not limited to, the
+Eden Switch emulator, games translated with nx2apple, and native Nintendo
+Switch 2 saves. It edits your playthrough (units, items, convoy, gold, skills,
 flags) and leaves the game itself alone. Plain Python + Tkinter, one extra
-library, or a ready-made Windows `.exe`.
+library, or a ready-made build for Windows, Linux or macOS.
 
 > **Unofficial and reverse-engineered.** Close the game before saving and keep
 > your own backup. The first save next to each slot also keeps the untouched
@@ -23,7 +25,8 @@ library, or a ready-made Windows `.exe`.
 |---|---|
 | **Units** | Level, EXP, HP and stat gains; carried items; classes; arts and skills. Add a character from the catalogue, copy one from another save, remove one, restore recruitment, restore a withdrawn unit, or change its **Unit #**, with duplicate checks. |
 | **Convoy** | Add, swap or remove items and materials (including Building Materials), change quantities, stock all materials, and repair damaged storage lists. |
-| **Player** | Gold, renown EXP and Karma Shards; difficulty, mode and playthrough number; Part 1/2 and Eshmel Part 3 chapter selection, optional chapter-start files, and **Troubleshoot Progress**. |
+| **Gold** | The amount the game will read, with shortcuts for 10,000, 100,000 and 999,999. Chapter and battle snapshots keep their own amount. |
+| **Player** | Gold, renown EXP and Karma Shards; difficulty and mode. The playthrough number is shown and not edited. Part 1/2 and Eshmel Part 3 chapter selection, optional chapter-start files, and **Troubleshoot Progress**. |
 | **Classes** | Current and learned classes, class EXP and the EXP that masters each class, weapon ranks and mastery EXP, with batch editing. |
 | **Supports** | Support points, current level and next-level requirements, and recorded conversations. |
 | **Mounts** | The battalion and mount each unit carries, chosen from the save's pool, and removing battalions no unit carries. Mounts show their game names and each rider's bond points; add any mount type to the stable (including ones the game never offers) to assign in game or here, clear a unit's mount, and set bond points (20 per level). |
@@ -32,7 +35,7 @@ library, or a ready-made Windows `.exe`.
 | **Blessings** | Stored EXP, level previews and **Next level at** thresholds for the gods, plus available first-audience controls. Fortuna's progression remains unknown. |
 | **Fast travel** | Add or remove identified Dagsion destinations. |
 | **Functions** | Facility and feature availability, area access, and city movement restrictions. |
-| **Notable Deeds** | All 418 milestones: progress counters, claim states and rewards. Part I path deeds are shown read-only. |
+| **Notable Deeds** | All 418 milestones. Progress counters can be edited; claim states and rewards are shown read-only. Part I path deeds are read-only. |
 | **Boons** | Set tiers, remove ownership, switch owned Boons On/Off, or set all to maximum. |
 | **Random** | View and copy the selected slot's map RNG state as four hexadecimal words in save order (X, Y, Z, W). |
 | **Flags** | Search and edit named save variables, including recruitment, conversations and unlocks. English names appear beside the original Japanese identifiers. |
@@ -79,8 +82,9 @@ repair where one exists. If none is known, it points to the upstream issue page.
 **Try Part 2 entry…** offers experimental entry from a supported Part 1 save.
 It does not reproduce the whole native transition or create the separate
 `Part_<lord>_2` handoff file. Part 3 selection does not create missing route
-completion or carryover state. Story changes and troubleshooting apply only to
-the selected save, even when mirroring is enabled.
+completion or carryover state. Story changes and troubleshooting are refused
+while **Also edit this route's other saves** is on. Turn that off to apply them
+to the selected save.
 
 You can optionally create the selected chapter's checkpoint file when saving.
 Existing files require confirmation and receive a backup. Battle states are
@@ -167,8 +171,8 @@ If you know where any of these live, contributions are welcome.
 ## Download
 
 The [upstream releases](https://github.com/Antiadvocate/fefw-editor/releases/latest)
-provide Windows and Linux builds. Their included features depend on the release;
-run this branch from source to use everything listed above.
+provide Windows, Linux and macOS builds. Their included features depend on the
+release; run this branch from source to use everything listed above.
 
 * **Windows:** unzip the Windows package and run `FEFW Save Editor.exe`.
   Python is not required. The executable is not code-signed, so SmartScreen
@@ -179,17 +183,19 @@ run this branch from source to use everything listed above.
   from that folder. Python is not required. The app is not code-signed, so the
   first launch needs a Control-click → Open. Intel Macs: run from source below.
 
-Keep the editor in a folder you can write to; its settings are saved beside it.
+On Windows and Linux, keep the editor in a folder you can write to; its
+settings are saved beside it. The Mac app saves settings in
+`~/Library/Application Support/Fortune's Weave Save Editor`.
 
 ## Running from source
 
 Use **Python 3.10 or later**, with Tkinter and `zstandard`. Python 3.10 and 3.12
-are the versions used for validation; Python 3.12 is recommended.
+are the versions used for validation; Python 3.15 is recommended.
 
-With Python 3.12 and Tkinter installed, on Linux/macOS:
+With Python 3.15 and Tkinter installed, on Linux/macOS:
 
 ```sh
-python3.12 -m venv .venv
+python3.15 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python editor.py
 ```
@@ -197,7 +203,7 @@ python3.12 -m venv .venv
 On Windows:
 
 ```powershell
-py -3.12 -m venv .venv
+py -3.15 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe editor.py
 ```
@@ -224,12 +230,16 @@ python editor.py "/path/to/save"
 
 ## Finding your save
 
+Saves from any source open the same way. On the Eden Switch emulator they are
+usually here, and the editor looks in this place on its own:
+
 ```
 %APPDATA%\eden\nand\user\save\<play-uid>\<account>\04007EF01F8AE000\000\
 ```
 
-The editor finds this on its own and remembers the last folder you opened.
-Otherwise use **Open folder…** and pick any slot file inside it.
+It also remembers the last folder you opened. For another source, including a
+game translated with nx2apple or a native Nintendo Switch 2 save, use
+**Open folder…** and pick any slot file inside the save folder.
 
 ## How saving works
 
@@ -248,10 +258,12 @@ Otherwise use **Open folder…** and pick any slot file inside it.
 * **Only the live data is changed.** `Auto` also carries its own copies of
   earlier points (the chapter start and, mid-battle, older states). Edits go to
   the live unit, convoy and gold; those copies keep their values, so rewinding
-  still takes you back to what was really there. Run settings (difficulty, mode,
-  playthrough number) are the exception: they apply to the whole run and are
-  written into every copy. Story progression deliberately clears old internal
-  restart snapshots so the game can rebuild the selected chapter start.
+  still takes you back to what was really there. Difficulty and mode are the
+  exception: they belong to the whole run, so they are written into every copy
+  inside the open slot and into every slot file in the folder, including
+  `Chapter_*` checkpoints. The playthrough number is shown and left unchanged.
+  Story progression deliberately clears old internal restart snapshots so the
+  game can rebuild the selected chapter start.
 * **"Also edit this route's other saves"** (off by default) also writes each edit
   into matching live saves of the same character, part and playthrough, e.g.
   that lord's `Route_*`. This includes Tutorials, Blessings/audiences, Fast
@@ -310,9 +322,10 @@ you pick an inventory slot, only items of the same kind are offered; tick *Allow
 any item type* to override. The skill picker lists skills with an English name
 first.
 
-**Icons:** items get a coloured dot by type and units an initials badge. Drop
-PNGs into `icons/items/` and `icons/units/` to use real images; see
-[icons/README.md](icons/README.md).
+**Icons:** items get a coloured dot by type unless a PNG is provided. Named
+characters ship with their portraits; anyone without one gets an initials
+badge. Drop PNGs into `icons/items/` and `icons/units/` to override or add
+images; see [icons/README.md](icons/README.md).
 
 ![Arts & skills tab](docs/skills.png)
 
@@ -371,7 +384,9 @@ PNGs into `icons/items/` and `icons/units/` to use real images; see
 | `requirements.txt`, `FEFW Save Editor.bat` | Source dependencies and Windows launcher |
 | `.github/workflows/` | Source checks and release packaging |
 
-`editor_settings.json` is created beside the editor on first use.
+`editor_settings.json` is created on first use: beside the editor when you run
+from source or use the Windows or Linux build, and in
+`~/Library/Application Support/Fortune's Weave Save Editor` for the Mac app.
 Research scripts, test suites and development reports are retained on the
 [feature branches](https://github.com/Destorino5/fefw-editor/branches), including
 [Part 3 story](https://github.com/Destorino5/fefw-editor/tree/feature/part3-story),
