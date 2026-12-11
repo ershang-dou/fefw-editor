@@ -25,7 +25,7 @@ sys.path.insert(0, HERE)
 # fefw_layer re-exports all of fefw_save and answers the structural questions
 # (units, item slots, skill lists, convoy, gold) from fefw_core, which reads the
 # save's own block table / unit pool / object tree instead of pattern-matching.
-from fefw_layer import USER_DIR, current_gold  # noqa: E402
+from fefw_layer import DATA_DIR, USER_DIR, current_gold  # noqa: E402
 from fefw_layer import set_gold as write_gold  # noqa: E402
 from fefw_layer import (GRADES, ITEM_KINDS, SKILL_NAMES, SKILL_THRESHOLDS,  # noqa: E402
                         STAT_NAMES, SaveError, SaveFile, live_convoy, set_convoy_item,
@@ -42,7 +42,20 @@ from ui_util import ScrollableFrame, enable_multi_select, last_tree  # noqa: E40
 APP_NAME = "Fortune's Weave Save Editor"
 __version__ = "1.5.1"
 SETTINGS_PATH = os.path.join(USER_DIR, "editor_settings.json")
-ICON_DIR = os.path.join(USER_DIR, "icons")
+
+
+def icon_dirs(kind: str) -> list[str]:
+    """Folders that may hold PNGs for kind ('units' or 'items').
+
+    User overrides in USER_DIR/icons come first; the portraits shipped inside
+    the program (DATA_DIR/icons) are the fallback.
+    """
+    out = []
+    for root in (USER_DIR, DATA_DIR):
+        path = os.path.join(root, "icons", kind)
+        if path not in out:
+            out.append(path)
+    return out
 
 STAT_MAX = 255          # the record parser rejects stat blocks with values >= 300
 SKILL_MAX = 9999        # find_skills() stops recognising a table above this
@@ -804,14 +817,35 @@ class App(AdvancedMixin, tk.Tk):
             return
         self._save_settings(language=new)
         self.destroy()
-        args = [sys.executable] + ([] if getattr(sys, "frozen", False)
-                                   else [os.path.abspath(sys.argv[0])])
-        if self.folder:
-            args.append(self.folder)
-        try:
-            os.execv(sys.executable, args)
-        except OSError:
+        if not self._relaunch(self.folder):
             messagebox.showinfo(APP_NAME, "Start the editor again to use the new language.")
+
+    def _relaunch(self, folder: str | None = None) -> bool:
+        """Start a fresh process so widgets rebuild in the new language."""
+        import subprocess
+        exe = os.path.abspath(sys.executable)
+        marker = ".app/Contents/MacOS/"
+        # A macOS .app must be reopened through LaunchServices; execv on the
+        # bootloader inside Contents/MacOS often fails to bring the UI back.
+        if sys.platform == "darwin" and marker in exe:
+            app = exe.split(marker, 1)[0] + ".app"
+            cmd = ["/usr/bin/open", "-n", app]
+            if folder:
+                cmd += ["--args", folder]
+            try:
+                subprocess.Popen(cmd)
+                return True
+            except OSError:
+                return False
+        args = [exe] + ([] if getattr(sys, "frozen", False)
+                        else [os.path.abspath(sys.argv[0])])
+        if folder:
+            args.append(folder)
+        try:
+            os.execv(exe, args)
+        except OSError:
+            return False
+        return True
 
     def register_canvas(self, c):
         self._canvases.append(c)
@@ -855,9 +889,11 @@ class App(AdvancedMixin, tk.Tk):
         return img
 
     def item_icon(self, iid: int, meta: dict, kind: str):
-        folder = os.path.join(ICON_DIR, "items")
-        if os.path.isdir(folder):
-            for name in (f"{iid:08x}.png", _slug(meta.get("en") or "") + ".png"):
+        names = (f"{iid:08x}.png", _slug(meta.get("en") or "") + ".png")
+        for folder in icon_dirs("items"):
+            if not os.path.isdir(folder):
+                continue
+            for name in names:
                 path = os.path.join(folder, name)
                 if os.path.isfile(path):
                     img = self._load_png(path, 22)
@@ -866,18 +902,18 @@ class App(AdvancedMixin, tk.Tk):
         return self._dot(KIND_COLORS.get(kind, KIND_COLORS["Item"]))
 
     def unit_image(self, name: str, pid: str, size: int):
-        folder = os.path.join(ICON_DIR, "units")
-        if not os.path.isdir(folder):
-            return None
         stems: list[str] = []
         base = name.split(" (", 1)[0].strip()
         for stem in (name, _slug(name), base, _slug(base), pid):
             if stem and stem not in stems:
                 stems.append(stem)
-        for stem in stems:
-            path = os.path.join(folder, stem + ".png")
-            if os.path.isfile(path):
-                return self._load_png(path, size)
+        for folder in icon_dirs("units"):
+            if not os.path.isdir(folder):
+                continue
+            for stem in stems:
+                path = os.path.join(folder, stem + ".png")
+                if os.path.isfile(path):
+                    return self._load_png(path, size)
         return None
 
     def _unit_icon(self, name: str, pid: str = ""):

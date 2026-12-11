@@ -57,17 +57,19 @@ DATA_DIR = getattr(sys, "_MEIPASS", HERE)
 
 
 def frozen_user_dir(executable: str) -> str:
-    """Folder for settings and icons next to a packaged program.
+    """Writable folder for settings and optional custom icons.
 
-    A macOS .app runs from Contents/MacOS, so the download folder is the one
-    that contains the bundle, not the folder that contains the bootloader.
+    Portraits and name tables ship inside the program (DATA_DIR).  Settings stay
+    outside so they survive updates.  On macOS an unsigned .app may be App
+    Translocated to a read-only path, so the folder next to the bundle is not
+    reliable; use Application Support instead.
     """
-    exe = os.path.abspath(executable)
-    marker = ".app/Contents/MacOS/"
-    if sys.platform == "darwin" and marker in exe:
-        bundle = exe.split(marker, 1)[0] + ".app"
-        return os.path.dirname(bundle)
-    return os.path.dirname(exe)
+    if sys.platform == "darwin":
+        path = os.path.join(os.path.expanduser("~"), "Library", "Application Support",
+                            "Fortune's Weave Save Editor")
+        os.makedirs(path, exist_ok=True)
+        return path
+    return os.path.dirname(os.path.abspath(executable))
 
 
 USER_DIR = frozen_user_dir(sys.executable) if FROZEN else HERE

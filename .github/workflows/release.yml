@@ -59,6 +59,7 @@ jobs:
           --add-data "boon_catalog.json;."
           --add-data "facility_names.json;."
           --add-data "zh_names.json;." --add-data "i18n_zh.json;."
+          --add-data "icons;icons"
           editor.py
 
       - name: Check the data files load
@@ -125,6 +126,7 @@ jobs:
           --add-data "boon_catalog.json:."
           --add-data "facility_names.json:."
           --add-data "zh_names.json:." --add-data "i18n_zh.json:."
+          --add-data "icons:icons"
           editor.py
 
       - name: Check the binary starts
@@ -173,8 +175,10 @@ jobs:
           pip install -r requirements.txt pyinstaller==6.11.1
 
       - name: Build app
+        # onedir keeps portraits and JSON inside the .app; onefile+windowed is
+        # deprecated on macOS and also breaks language restart / App Translocation.
         run: >
-          pyinstaller --noconfirm --onefile --windowed
+          pyinstaller --noconfirm --onedir --windowed
           --name "FEFW Save Editor"
           --osx-bundle-identifier com.fortunesweave.save-editor
           --add-data "unit_catalog.json:." --add-data "unit_ids.json:." --add-data "item_ids.json:." --add-data "job_ids.json:."
@@ -187,6 +191,7 @@ jobs:
           --add-data "boon_catalog.json:."
           --add-data "facility_names.json:."
           --add-data "zh_names.json:." --add-data "i18n_zh.json:."
+          --add-data "icons:icons"
           editor.py
 
       - name: Check the app starts
@@ -196,6 +201,20 @@ jobs:
           test -x "$bin"
           file "$bin"
           uname -m | grep -q arm64
+          test -d "$app/Contents/Frameworks" -o -d "$app/Contents/Resources" -o -d "$(dirname "$bin")"
+          # Portraits and Chinese tables must be inside the bundle.
+          python - <<'PY'
+          import os, sys
+          app = "dist/FEFW Save Editor.app"
+          hits = []
+          for root, dirs, files in os.walk(app):
+              for name in files:
+                  if name in ("Cai.png", "zh_names.json", "i18n_zh.json"):
+                      hits.append(name)
+          for need in ("Cai.png", "zh_names.json", "i18n_zh.json"):
+              assert need in hits, need
+          print("bundled", sorted(set(hits)))
+          PY
           open -n "$app"
           sleep 8
           pgrep -f "Contents/MacOS/FEFW Save Editor"
@@ -205,14 +224,12 @@ jobs:
         run: |
           name="FEFW-Save-Editor-$TAG"
           stage="stage/$name"
-          mkdir -p "$stage/icons/items" "$stage/icons/units" out
+          mkdir -p "$stage" out
           cp -R "dist/FEFW Save Editor.app" "$stage/"
           cp README.md README.zh-CN.md "$stage/"
           cp -R docs "$stage/"
-          cp icons/README.md "$stage/icons/"
-          cp icons/items/.gitkeep "$stage/icons/items/"
-          cp icons/units/.gitkeep icons/units/*.png "$stage/icons/units/"
-          ditto -c -k --keepParent "$stage" "out/$name-macos-arm64.zip"
+          # Portraits are already inside the .app; no separate icons folder needed.
+          ditto -c -k --norsrc --keepParent "$stage" "out/$name-macos-arm64.zip"
 
       - uses: actions/upload-artifact@v4
         with:
